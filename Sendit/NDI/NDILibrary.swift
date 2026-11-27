@@ -30,7 +30,7 @@ final class NDILibrary: @unchecked Sendable {
         var errorDescription: String? {
             switch self {
             case .libraryMissing:
-                return "Couldn't find libndi.dylib. Install the NDI SDK from https://ndi.video/sdk."
+                return "NDI runtime not found. Install NDI Tools (ndi.video/tools) or the NDI SDK, then check again."
             case .unsupportedCPU:
                 return "This CPU is not supported by the NDI runtime."
             case .initializeFailed:

@@ -170,6 +170,17 @@ final class StreamingController: ObservableObject {
     /// user installs the runtime (onboarding's "Check Again").
     func loadNDIRuntime() {
         guard !ndiReady else { return }
+        #if DEBUG
+        // Debug builds only: pretend libndi is missing to exercise the
+        // onboarding / menu flows on a machine that has the runtime, e.g.
+        //   make run RUN_ARGS="-SenditSimulateMissingNDI YES -hasCompletedOnboarding NO"
+        if UserDefaults.standard.bool(forKey: "SenditSimulateMissingNDI") {
+            ndiReady = false
+            lastError = NDILibrary.LoadError.libraryMissing.localizedDescription
+            NSLog("[sendit] SenditSimulateMissingNDI is set; not loading NDI")
+            return
+        }
+        #endif
         do {
             try NDILibrary.shared.load()
             ndiReady = true

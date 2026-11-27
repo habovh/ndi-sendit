@@ -55,7 +55,7 @@ help:
 	@echo "make release            - xcodebuild Release, ad-hoc signed"
 	@echo "make test               - run unit tests"
 	@echo "make strict-concurrency - build with complete Swift concurrency checks"
-	@echo "make run                - build Debug and launch the app"
+	@echo "make run                - build Debug and launch the app (extra launch arguments: RUN_ARGS=\"...\")"
 	@echo "make kill               - terminate any running Sendit process"
 	@echo "make install            - build Release and copy the app to $(INSTALL_DIR)"
 	@echo "make uninstall          - remove the app from $(INSTALL_DIR)"
@@ -118,8 +118,8 @@ run: build
 	@$(FAIL_FAST); \
 	APP_PATH=$$(xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration "$(CONFIGURATION)" -showBuildSettings 2>/dev/null | awk -F' = ' '/ BUILT_PRODUCTS_DIR / { print $$2; exit }')/$(SCHEME).app; \
 	test -d "$$APP_PATH"; \
-	echo "Launching $$APP_PATH"; \
-	open "$$APP_PATH"
+	echo "Launching $$APP_PATH $(RUN_ARGS)"; \
+	open -n "$$APP_PATH" --args $(RUN_ARGS)
 
 kill:
 	@pkill -x "$(SCHEME)" 2>/dev/null && echo "Sendit terminated" || echo "Sendit not running"
