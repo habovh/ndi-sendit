@@ -2,15 +2,17 @@
 
 ## Purpose
 - Repository guidance for agentic coding tools working in ndi-bar.
-- Project is a macOS menu bar app that shares a microphone as an audio-only
-  NDI source (SwiftUI + AppKit).
+- Project is a macOS menu bar app that shares an audio input (mic, interface,
+  virtual device) as an audio-only NDI source (SwiftUI + AppKit). UI calls
+  it an "audio source"; only TCC wording says "Microphone" (macOS's term).
 - Primary target: `ndi-bar`; unit-test target: `ndi-barTests`.
 
 ## Repository Layout
 - `project.yml` — xcodegen manifest. Single source of truth for the Xcode project.
 - `ndi-bar/` — Swift sources, entitlements, Info.plist, Assets.xcassets.
   - `NDI/` — Runtime loader and C-struct mirrors for libndi.dylib.
-  - `Capture/` — `AudioStreamer` (AVCaptureSession microphone → NDI).
+  - `Capture/` — `AudioStreamer` (AVCaptureSession audio input → NDI).
+  - `Lifecycle/` — termination gate, `LaunchAtLoginController` (SMAppService).
   - `State/` — `StreamingController` (the @MainActor ObservableObject).
   - `Update/` — self-updater (GitHub Releases check, verified in-place install).
   - `Menu/` — NSStatusItem/NSMenu controller.
@@ -76,17 +78,20 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   `StatusMenuController`.
 - `StreamingController` (`@MainActor`, `ObservableObject`) coordinates:
   - NDI runtime loading
-  - microphone enumeration (refreshed on AVCaptureDevice connect/disconnect)
-  - start/stop lifecycle of the single microphone source
+  - audio source enumeration (refreshed on AVCaptureDevice connect/disconnect)
+  - start/stop lifecycle of the single audio source
+  - live `listenerCount` (NDI connection count, pushed by `AudioStreamer`
+    on change; `nil` when not sharing) shown next to the menubar icon
   - persisted preferences (`UserDefaults`: sourcePrefix,
-    selectedMicrophoneDeviceID). `init` migrates the legacy
+    selectedMicrophoneDeviceID — key string kept for compatibility even
+    though the property is `selectedAudioSourceID`). `init` migrates the legacy
     `cameraMicrophoneDeviceID` and deletes the obsolete video-era keys.
   - the microphone TCC gate (requested on first start; nothing else)
 - `AudioStreamer` is NOT @MainActor — capture delivery must never touch the
   main actor on the hot path. AVCaptureSession configuration and blocking
   start/stop run on `sessionQueue`; audio delivery stays on `audioQueue`.
   `AVCaptureAudioDataOutput.audioSettings` requests planar Float32 so every
-  device format reaches NDI. At most one microphone source runs at a time.
+  device format reaches NDI. At most one audio source runs at a time.
 - Audio-only by design: no ScreenCaptureKit, no camera, no video frames.
   Do not reintroduce them — they bring back Screen Recording / Camera TCC
   prompts and entitlements.
@@ -103,7 +108,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   pointers in `NDITypes.swift`. Do not introduce a bridging header.
 - `NDISender` creation and destruction run on its dedicated off-main lifecycle
   queue. Graceful teardown awaits explicit destruction after callback drains;
-  RAII provides a defensive off-main fallback. One sender for the microphone
+  RAII provides a defensive off-main fallback. One sender for the audio
   source; it is created with `clock_video` and `clock_audio` both false.
 
 ## Code Style Guidelines
@@ -146,7 +151,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 - Prefer graceful fallback over hard failure.
 - NDI SDK missing → surface a menubar error and link to ndi.video/sdk; do
   not crash.
-- Microphone permission denied → disable "Share Microphone" and offer
+- Microphone permission denied → disable "Share Audio Source" and offer
   "Open Privacy Settings…" in the menu; do not nag with alerts.
 - Use `NSLog` for diagnostic output in capture/NDI paths; avoid `print`.
 
@@ -157,6 +162,8 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 - Keep permissions minimal: the only TCC permission is Microphone, the only
   device entitlement is `com.apple.security.device.audio-input`.
 - Preserve the menubar-only activation policy: `NSApp.setActivationPolicy(.accessory)`.
+- Launch at login uses `SMAppService.mainApp`; the system login-item state is
+  the source of truth, never mirror it into `UserDefaults`.
 
 ### NDI trademark / licensing
 - Keep the "About NDI®" menu item and Settings footer referring to NDI as a
@@ -170,7 +177,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   addressable), which can orphan a stored TCC grant.
 - `make install` therefore runs `tccutil reset Microphone` right before
   launching the freshly installed .app. This is intentional; do not remove
-  it. macOS then shows its native prompt the first time "Share Microphone"
+  it. macOS then shows its native prompt the first time "Share Audio Source"
   is clicked.
 - `make reset-tcc` exists as a standalone escape hatch.
 - When signing with a real Developer ID (`make dist`), TCC binds to Team

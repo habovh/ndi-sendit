@@ -12,7 +12,8 @@ struct NDIBarApp: App {
         Settings {
             SettingsView(
                 controller: appDelegate.streamingController,
-                updates: appDelegate.updateController
+                updates: appDelegate.updateController,
+                launchAtLogin: appDelegate.launchAtLoginController
             )
         }
     }

@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     let streamingController = StreamingController()
     let updateController = UpdateController()
+    let launchAtLoginController = LaunchAtLoginController()
 
     private var menuController: StatusMenuController?
     private var settingsWindowController: NSWindowController?
@@ -43,7 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.streamingController.refreshPermissionState()
-                self?.streamingController.refreshMicrophones()
+                self?.streamingController.refreshAudioSources()
+                self?.launchAtLoginController.refresh()
             }
         }
     }
@@ -96,12 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hosting = NSHostingController(rootView: SettingsView(
             controller: streamingController,
-            updates: updateController
+            updates: updateController,
+            launchAtLogin: launchAtLoginController
         ))
         let window = NSWindow(contentViewController: hosting)
         window.title = "ndi-bar Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
-        window.setContentSize(NSSize(width: 500, height: 440))
+        window.setContentSize(NSSize(width: 500, height: 560))
         window.isReleasedWhenClosed = false
         window.center()
 

@@ -1,6 +1,6 @@
 // StatusMenuController.swift
 // Builds and updates the menubar popup. Re-renders on every open so we
-// always show fresh microphone and connection state.
+// always show fresh audio source and connection state.
 
 import Foundation
 import AppKit
@@ -40,7 +40,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         // React to state changes so the menubar icon updates even while open.
         controller.$isStreaming
-            .combineLatest(controller.$sourcePrefix)
+            .combineLatest(controller.$listenerCount, controller.$sourcePrefix)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButtonIcon() }
             .store(in: &cancellables)
@@ -56,7 +56,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         guard let button = statusItem.button else { return }
         let streaming = controller.isStreaming
         let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let description = streaming ? "ndi-bar: sharing microphone" : "ndi-bar: not sharing"
+        let description = streaming ? "ndi-bar: sharing audio" : "ndi-bar: not sharing"
         let image = (streaming ? Icon.streaming : Icon.idle)
             .lazy
             .compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: description) }
@@ -64,14 +64,30 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
-        button.toolTip = streaming ? "ndi-bar — sharing \(controller.ndiSourceName)" : "ndi-bar — not sharing"
+
+        // Listener count next to the icon whenever the source is available,
+        // including 0, so "exposed" and "being listened to" read differently.
+        if let listeners = controller.listenerCount {
+            button.attributedTitle = NSAttributedString(
+                string: " \(listeners)",
+                attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
+            )
+            button.toolTip = "ndi-bar — sharing \(controller.ndiSourceName) · \(Self.listenerPhrase(listeners))"
+        } else {
+            button.attributedTitle = NSAttributedString(string: "")
+            button.toolTip = "ndi-bar — not sharing"
+        }
+    }
+
+    private static func listenerPhrase(_ count: Int) -> String {
+        count == 1 ? "1 listener" : "\(count) listeners"
     }
 
     // MARK: Menu build
 
     func menuWillOpen(_ menu: NSMenu) {
         controller.refreshPermissionState()
-        controller.refreshMicrophones()
+        controller.refreshAudioSources()
         rebuild(menu: menu)
     }
 
@@ -118,7 +134,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(makeShareItem())
         menu.addItem(.separator())
 
-        addMicrophoneSection(to: menu)
+        addAudioSourceSection(to: menu)
         menu.addItem(.separator())
 
         let settings = NSMenuItem(
@@ -143,14 +159,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func makeShareItem() -> NSMenuItem {
-        var title = "Share Microphone"
-        if controller.isStreaming {
-            switch controller.viewerCount {
-            case ..<0: break
-            case 0:  title += "  ·  broadcasting"
-            case 1:  title += "  ·  1 listener"
-            default: title += "  ·  \(controller.viewerCount) listeners"
-            }
+        var title = "Share Audio Source"
+        if let listeners = controller.listenerCount {
+            title += "  ·  \(Self.listenerPhrase(listeners))"
         }
         let item = NSMenuItem(
             title: title,
@@ -163,50 +174,50 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
-    private func addMicrophoneSection(to menu: NSMenu) {
-        let header = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
+    private func addAudioSourceSection(to menu: NSMenu) {
+        let header = NSMenuItem(title: "Audio Source", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
-        let systemDefault = makeMicrophoneItem(
+        let systemDefault = makeAudioSourceItem(
             title: "System Default",
-            id: MicrophoneDevice.systemDefaultID
+            id: AudioSource.systemDefaultID
         )
         menu.addItem(systemDefault)
 
-        if controller.selectedMicrophoneDeviceUnavailable {
-            let unavailable = makeMicrophoneItem(
-                title: "Unavailable selected microphone",
-                id: controller.selectedMicrophoneDeviceID
+        if controller.selectedAudioSourceUnavailable {
+            let unavailable = makeAudioSourceItem(
+                title: "Unavailable selected source",
+                id: controller.selectedAudioSourceID
             )
             unavailable.isEnabled = false
             menu.addItem(unavailable)
         }
 
-        if controller.microphoneDevices.isEmpty {
-            let empty = NSMenuItem(title: "No microphones detected", action: nil, keyEquivalent: "")
+        if controller.audioSources.isEmpty {
+            let empty = NSMenuItem(title: "No audio sources detected", action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
         } else {
-            for device in controller.microphoneDevices {
-                menu.addItem(makeMicrophoneItem(title: device.name, id: device.id))
+            for device in controller.audioSources {
+                menu.addItem(makeAudioSourceItem(title: device.name, id: device.id))
             }
         }
     }
 
-    private func makeMicrophoneItem(title: String, id: String) -> NSMenuItem {
+    private func makeAudioSourceItem(title: String, id: String) -> NSMenuItem {
         let item = NSMenuItem(
             title: title,
-            action: #selector(selectMicrophoneAction),
+            action: #selector(selectAudioSourceAction),
             keyEquivalent: ""
         )
         item.target = self
         item.representedObject = id
-        item.state = controller.selectedMicrophoneDeviceID == id ? .on : .off
+        item.state = controller.selectedAudioSourceID == id ? .on : .off
         if controller.isStreaming,
-           id != MicrophoneDevice.systemDefaultID,
-           id != controller.selectedMicrophoneDeviceID,
-           controller.activeMicrophoneDeviceID == id {
+           id != AudioSource.systemDefaultID,
+           id != controller.selectedAudioSourceID,
+           controller.activeAudioSourceID == id {
             // System Default resolved to this device for the running source.
             item.state = .mixed
         }
@@ -260,9 +271,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         openSettings()
     }
 
-    @objc private func selectMicrophoneAction(_ sender: NSMenuItem) {
+    @objc private func selectAudioSourceAction(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
-        controller.selectMicrophoneDevice(id)
+        controller.selectAudioSource(id)
     }
 
     @objc private func openNDIDownload() {

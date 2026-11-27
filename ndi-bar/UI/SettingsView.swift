@@ -6,42 +6,68 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var controller: StreamingController
     @ObservedObject var updates: UpdateController
+    @ObservedObject var launchAtLogin: LaunchAtLoginController
 
     var body: some View {
-        let microphoneSelection = Binding<String>(
-            get: { controller.selectedMicrophoneDeviceID },
-            set: { controller.selectMicrophoneDevice($0) }
+        let sourceSelection = Binding<String>(
+            get: { controller.selectedAudioSourceID },
+            set: { controller.selectAudioSource($0) }
         )
 
         Form {
+            Section("General") {
+                Toggle("Open at login", isOn: Binding(
+                    get: { launchAtLogin.isEnabled },
+                    set: { launchAtLogin.setEnabled($0) }
+                ))
+                .help("Starts ndi-bar in the menu bar when you log in.")
+
+                if launchAtLogin.requiresApproval {
+                    HStack(spacing: 8) {
+                        Text("Allow ndi-bar in Login Items to finish enabling this.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Open Login Items") {
+                            launchAtLogin.openLoginItemsSettings()
+                        }
+                    }
+                }
+                if let error = launchAtLogin.lastError {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section("NDI source") {
                 TextField("Source prefix", text: $controller.sourcePrefix)
                     .textFieldStyle(.roundedBorder)
-                Text("The microphone appears as \"\(controller.ndiSourceName)\" on the network.")
+                Text("The audio source appears as \"\(controller.ndiSourceName)\" on the network.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Microphone") {
-                Picker("Input", selection: microphoneSelection) {
-                    Text("System Default").tag(MicrophoneDevice.systemDefaultID)
-                    if controller.selectedMicrophoneDeviceUnavailable {
-                        Text("Unavailable selected microphone").tag(controller.selectedMicrophoneDeviceID)
+            Section("Audio source") {
+                Picker("Input", selection: sourceSelection) {
+                    Text("System Default").tag(AudioSource.systemDefaultID)
+                    if controller.selectedAudioSourceUnavailable {
+                        Text("Unavailable selected source").tag(controller.selectedAudioSourceID)
                     }
-                    ForEach(controller.microphoneDevices) { device in
+                    ForEach(controller.audioSources) { device in
                         Text(device.name).tag(device.id)
                     }
                 }
-                .help("Audio input broadcast over NDI. A running source switches after the change settles.")
+                .help("Any audio input macOS sees — microphones, audio interfaces, virtual devices. A running source switches after the change settles.")
 
-                Toggle("Share microphone", isOn: Binding(
+                Toggle("Share audio source", isOn: Binding(
                     get: { controller.isStreaming },
                     set: { _ in controller.toggleStreaming() }
                 ))
                 .disabled(!controller.ndiReady || controller.microphonePermissionDenied)
 
-                if controller.selectedMicrophoneDeviceUnavailable {
-                    Text("The selected microphone is not connected. Choose another input or System Default.")
+                if controller.selectedAudioSourceUnavailable {
+                    Text("The selected audio source is not connected. Choose another input or System Default.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -103,12 +129,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        // The grouped Form is its own scroll view with built-in insets; any
+        // outer padding clips scrolled content short of the window edges.
         .formStyle(.grouped)
-        .padding()
         .frame(minWidth: 460, minHeight: 420)
         .onAppear {
+            launchAtLogin.refresh()
             controller.refreshPermissionState()
-            controller.refreshMicrophones()
+            controller.refreshAudioSources()
         }
     }
 

@@ -1,18 +1,18 @@
 # ndi-bar
 
-Native macOS menubar app that shares a microphone plugged into your Mac as an
-audio-only NDI® source on the LAN, so any other NDI-capable device on your
-network can listen to it. No OBS, no Loopback, no BlackHole, no virtual audio
+Native macOS menubar app that shares any audio input on your Mac (a
+microphone, an audio interface, a virtual device) as an audio-only NDI® source
+on the LAN, so any other NDI-capable device on your network can listen to it. No OBS, no Loopback, no BlackHole, no virtual audio
 device.
 
 One menubar icon. One click to start sharing.
 
 ```
-🎙 ndi-bar
+🎙 2
 ─────
-  ✓ Share Microphone  ·  2 listeners
+  ✓ Share Audio Source  ·  2 listeners
 ─────
-  Microphone
+  Audio Source
     System Default
   ✓ Elgato Wave:3
     MacBook Pro Microphone
@@ -25,12 +25,19 @@ One menubar icon. One click to start sharing.
 
 The menubar icon shows `waveform.badge.microphone` while sharing and
 `microphone.badge.xmark` otherwise (older `mic.*` symbol names are used on
-macOS 14).
+macOS 14). While the source is available, the number of connected NDI
+receivers appears next to the icon, including `0`, so you can tell "exposed"
+from "being listened to" at a glance. NDI reports this count; ndi-bar polls it
+once a second.
+
+Turn on **Settings → General → Open at login** to start ndi-bar with your
+session. It registers through `SMAppService`, so the setting also appears in
+System Settings → General → Login Items.
 
 ## Permissions
 
-ndi-bar only asks for **Microphone** access, the first time you start
-sharing. It does not use Screen Recording, Camera, or any other privacy
+ndi-bar only asks for **Microphone** access (macOS's name for any audio
+input), the first time you start sharing. It does not use Screen Recording, Camera, or any other privacy
 permission. The hardened-runtime entitlements are limited to
 `com.apple.security.device.audio-input` plus
 `com.apple.security.cs.disable-library-validation` (needed to `dlopen` the
@@ -57,22 +64,23 @@ make run        # builds Debug and launches from DerivedData
 make kill       # stop the running menubar app
 ```
 
-## Choosing a microphone
+## Choosing an audio source
 
-The picker (in the menubar and in **Settings → Microphone**) lists
-`System Default` plus every detected input: the built-in mic, USB mics and
-interfaces, AirPods, and iPhone microphones. The list refreshes when devices
+The picker (in the menubar and in **Settings → Audio source**) lists
+`System Default` plus every input macOS sees: the built-in mic, USB mics and
+interfaces, AirPods, iPhone microphones, and virtual devices such as
+Loopback or BlackHole. The list refreshes when devices
 connect or disconnect. Your choice is remembered. If that device is later
 unplugged, ndi-bar keeps the selection visible as unavailable so you can
 plug it back in, switch to `System Default`, or pick another input.
 
-Changing the microphone or the source prefix while sharing restarts the
+Changing the audio source or the source prefix while sharing restarts the
 source after a short debounce. Audio is sent at the device's native sample
 rate and channel count, converted to NDI's planar Float32 format.
 
 ## Receiving the audio
 
-The source is announced as `<prefix> – Microphone`. The prefix defaults to your
+The source is announced as `<prefix> – Audio`. The prefix defaults to your
 Mac's hostname and can be changed in Settings. NDI receivers list it under
 your Mac's name.
 
@@ -88,7 +96,7 @@ your Mac's name.
 ### Troubleshooting discovery
 
 - Confirm ndi-bar is sharing: the menubar icon should be the waveform glyph
-  and **Share Microphone** should have a checkmark.
+  and **Share Audio Source** should have a checkmark.
 - Keep sender and receiver on the same LAN/subnet. NDI discovery doesn't
   cross VLANs without an [NDI Discovery
   Server](https://docs.ndi.video/tools/discovery-and-registration/ndi-discovery-service).
@@ -144,7 +152,7 @@ ndi-bar is ad-hoc signed during local development (`CODE_SIGN_IDENTITY: "-"`).
 Every rebuild changes the binary's `cdhash`, and TCC can bind grants to that
 hash, so a previous grant may no longer apply to the new build. `make install`
 resets the Microphone grant right before launching the new build, so macOS
-asks again the first time you click **Share Microphone**.
+asks again the first time you click **Share Audio Source**.
 
 If things ever get stuck, reset manually:
 
@@ -168,7 +176,7 @@ this isn't needed for distributed builds.
 ## Architecture
 
 ```
-AVCaptureDevice (selected microphone)
+AVCaptureDevice (selected audio input)
         │
 AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32)
                                  │
@@ -184,7 +192,8 @@ AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32)
 - `NDISender`: RAII wrapper around one `NDIlib_send_instance_t`. It sends
   audio only and has video clocking disabled.
 - `AudioStreamer`: owns an `AVCaptureSession` + an `NDISender`, and pumps
-  microphone audio into NDI from a dedicated serial queue.
+  input audio into NDI from a dedicated serial queue, and reports listener
+  count changes.
 - `StreamingController`: `@MainActor` orchestrator published to SwiftUI and
   the status-bar menu.
 

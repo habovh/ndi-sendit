@@ -1,6 +1,6 @@
 // AudioStreamer.swift
 // Owns one AVCaptureSession + one audio-only NDISender for the selected
-// microphone.
+// audio source (any Core Audio input: microphone, interface, virtual device).
 //
 // Pipeline:
 //   AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32) ─► NDISender.sendAudio
@@ -15,32 +15,32 @@ import Foundation
 @preconcurrency import AVFoundation
 import CoreMedia
 
-struct MicrophoneDevice: Identifiable, Equatable {
+struct AudioSource: Identifiable, Equatable {
     static let systemDefaultID = "__ndi_bar_system_default_microphone__"
 
     let id: String
     let name: String
 }
 
-/// Capture settings for the microphone source.
+/// Capture settings for the audio source.
 struct AudioStreamSettings: Equatable, Sendable {
-    /// `AVCaptureDevice.uniqueID` of the microphone to capture.
-    var microphoneDeviceID: String
+    /// `AVCaptureDevice.uniqueID` of the audio input to capture.
+    var deviceID: String
 }
 
 enum AudioStreamerError: Error, LocalizedError {
     case senderCreationFailed
-    case microphoneUnavailable
+    case sourceUnavailable
     case configurationFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .senderCreationFailed:
             return "NDI sender creation failed."
-        case .microphoneUnavailable:
-            return "The selected microphone is not available."
+        case .sourceUnavailable:
+            return "The selected audio source is not available."
         case .configurationFailed(let reason):
-            return "Microphone capture setup failed: \(reason)"
+            return "Audio capture setup failed: \(reason)"
         }
     }
 }
@@ -84,6 +84,10 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         connectionCountLock.withLock { cachedConnectionCount }
     }
 
+    /// Called on the polling queue whenever the number of connected NDI
+    /// receivers changes. Set before `start()`; never mutated afterwards.
+    var onConnectionCountChange: (@Sendable (Int32) -> Void)?
+
     init(settings: AudioStreamSettings, ndiSourceName: String) {
         self.settings = settings
         self.ndiSourceName = ndiSourceName
@@ -110,7 +114,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
             observeRuntimeErrors(of: builtSession)
             await startRunning(builtSession)
             startConnectionPolling()
-            NSLog("[ndi-bar] started '\(ndiSourceName)' microphone=\(settings.microphoneDeviceID)")
+            NSLog("[ndi-bar] started '\(ndiSourceName)' device=\(settings.deviceID)")
         } catch {
             await teardownSession()
             await destroyPublishedSender()
@@ -145,8 +149,8 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
 
     /// Runs on sessionQueue.
     private func makeConfiguredSession() throws -> AVCaptureSession {
-        guard let microphone = AVCaptureDevice(uniqueID: settings.microphoneDeviceID) else {
-            throw AudioStreamerError.microphoneUnavailable
+        guard let device = AVCaptureDevice(uniqueID: settings.deviceID) else {
+            throw AudioStreamerError.sourceUnavailable
         }
 
         let session = AVCaptureSession()
@@ -154,12 +158,12 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
 
         let input: AVCaptureDeviceInput
         do {
-            input = try AVCaptureDeviceInput(device: microphone)
+            input = try AVCaptureDeviceInput(device: device)
         } catch {
-            throw AudioStreamerError.configurationFailed("microphone input: \(error.localizedDescription)")
+            throw AudioStreamerError.configurationFailed("audio input: \(error.localizedDescription)")
         }
         guard session.canAddInput(input) else {
-            throw AudioStreamerError.configurationFailed("microphone input was rejected by the session")
+            throw AudioStreamerError.configurationFailed("audio input was rejected by the session")
         }
         session.addInput(input)
 
@@ -241,7 +245,12 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         timer.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(100))
         timer.setEventHandler { [weak self] in
             guard let self, let sender = self.sender else { return }
-            self.setCachedConnectionCount(sender.connectionCount)
+            let count = sender.connectionCount
+            let changed = self.connectionCountLock.withLock {
+                defer { self.cachedConnectionCount = count }
+                return self.cachedConnectionCount != count
+            }
+            if changed { self.onConnectionCountChange?(count) }
         }
         connectionTimer = timer
         timer.resume()

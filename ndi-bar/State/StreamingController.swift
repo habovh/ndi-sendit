@@ -1,6 +1,6 @@
 // StreamingController.swift
-// Central coordinator: owns the microphone list and the single AudioStreamer
-// that broadcasts the selected microphone as an audio-only NDI source.
+// Central coordinator: owns the audio source list and the single AudioStreamer
+// that broadcasts the selected input as an audio-only NDI source.
 // Publishes state for SwiftUI / menubar observation.
 
 import Foundation
@@ -15,7 +15,7 @@ final class StreamingController: ObservableObject {
 
     private enum Keys {
         static let sourcePrefix = "sourcePrefix"
-        static let selectedMicrophoneDeviceID = "selectedMicrophoneDeviceID"
+        static let selectedAudioSourceID = "selectedMicrophoneDeviceID"
 
         /// Pre-audio-only keys. Read once for migration, then removed.
         static let legacyCameraMicrophoneDeviceID = "cameraMicrophoneDeviceID"
@@ -33,12 +33,12 @@ final class StreamingController: ObservableObject {
             scheduleActiveStreamRestart()
         }
     }
-    @Published var selectedMicrophoneDeviceID: String {
+    @Published var selectedAudioSourceID: String {
         didSet {
-            if selectedMicrophoneDeviceID == MicrophoneDevice.systemDefaultID {
-                UserDefaults.standard.removeObject(forKey: Keys.selectedMicrophoneDeviceID)
+            if selectedAudioSourceID == AudioSource.systemDefaultID {
+                UserDefaults.standard.removeObject(forKey: Keys.selectedAudioSourceID)
             } else {
-                UserDefaults.standard.set(selectedMicrophoneDeviceID, forKey: Keys.selectedMicrophoneDeviceID)
+                UserDefaults.standard.set(selectedAudioSourceID, forKey: Keys.selectedAudioSourceID)
             }
             scheduleActiveStreamRestart()
         }
@@ -46,8 +46,16 @@ final class StreamingController: ObservableObject {
 
     // MARK: Observable state
 
-    @Published private(set) var microphoneDevices: [MicrophoneDevice] = []
-    @Published private(set) var isStreaming: Bool = false
+    @Published private(set) var audioSources: [AudioSource] = []
+    @Published private(set) var isStreaming: Bool = false {
+        didSet {
+            guard isStreaming != oldValue else { return }
+            listenerCount = isStreaming ? max(0, Int(streamer?.connectionCount ?? 0)) : nil
+        }
+    }
+    /// Number of NDI receivers connected to the source, updated live.
+    /// `nil` while the source isn't being shared.
+    @Published private(set) var listenerCount: Int?
     @Published private(set) var ndiReady: Bool = false
     @Published private(set) var lastError: String?
     @Published private(set) var microphoneAuthorization: AVAuthorizationStatus =
@@ -63,27 +71,20 @@ final class StreamingController: ObservableObject {
         microphoneAuthorization == .denied || microphoneAuthorization == .restricted
     }
 
-    var selectedMicrophoneDeviceUnavailable: Bool {
-        selectedMicrophoneDeviceID != MicrophoneDevice.systemDefaultID &&
-            !microphoneDevices.contains { $0.id == selectedMicrophoneDeviceID }
+    var selectedAudioSourceUnavailable: Bool {
+        selectedAudioSourceID != AudioSource.systemDefaultID &&
+            !audioSources.contains { $0.id == selectedAudioSourceID }
     }
 
-    /// uniqueID of the microphone the running source actually captures
+    /// uniqueID of the input the running source actually captures
     /// (System Default is resolved to a concrete device at start).
-    var activeMicrophoneDeviceID: String? {
-        streamer?.settings.microphoneDeviceID
-    }
-
-    /// Number of NDI receivers connected to the microphone source.
-    /// Returns -1 if the source isn't currently streaming.
-    var viewerCount: Int {
-        guard let streamer else { return -1 }
-        return Int(streamer.connectionCount)
+    var activeAudioSourceID: String? {
+        streamer?.settings.deviceID
     }
 
     /// Name the source is (or will be) announced under on the network.
     var ndiSourceName: String {
-        "\(sourcePrefix) – Microphone"
+        "\(sourcePrefix) – Audio"
     }
 
     // MARK: Internals
@@ -105,12 +106,12 @@ final class StreamingController: ObservableObject {
         self.sourcePrefix = (d.string(forKey: Keys.sourcePrefix)?.nilIfEmpty) ?? Host.defaultSourcePrefix()
 
         // Migration: earlier builds kept a separate microphone choice for the
-        // camera source. Adopt it when no capture microphone was ever chosen.
-        let storedMicrophone = d.string(forKey: Keys.selectedMicrophoneDeviceID)
+        // camera source. Adopt it when no audio source was ever chosen.
+        let storedSource = d.string(forKey: Keys.selectedAudioSourceID)
             ?? d.string(forKey: Keys.legacyCameraMicrophoneDeviceID)
-        self.selectedMicrophoneDeviceID = storedMicrophone ?? MicrophoneDevice.systemDefaultID
-        if let storedMicrophone {
-            d.set(storedMicrophone, forKey: Keys.selectedMicrophoneDeviceID)
+        self.selectedAudioSourceID = storedSource ?? AudioSource.systemDefaultID
+        if let storedSource {
+            d.set(storedSource, forKey: Keys.selectedAudioSourceID)
         }
         for key in Keys.obsolete {
             d.removeObject(forKey: key)
@@ -142,7 +143,7 @@ final class StreamingController: ObservableObject {
                 queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.refreshMicrophones()
+                    self?.refreshAudioSources()
                 }
             }
         }
@@ -161,7 +162,7 @@ final class StreamingController: ObservableObject {
             NSLog("[ndi-bar] NDI load failed: \(error.localizedDescription)")
         }
         refreshPermissionState()
-        refreshMicrophones()
+        refreshAudioSources()
     }
 
     /// Re-query TCC. Call when the menu opens or the app becomes active,
@@ -170,20 +171,20 @@ final class StreamingController: ObservableObject {
         microphoneAuthorization = AVCaptureDevice.authorizationStatus(for: .audio)
     }
 
-    func refreshMicrophones() {
+    func refreshAudioSources() {
         let session = AVCaptureDevice.DiscoverySession(
             deviceTypes: [.microphone, .external],
             mediaType: .audio,
             position: .unspecified
         )
-        microphoneDevices = session.devices.map {
-            MicrophoneDevice(id: $0.uniqueID, name: $0.localizedName)
+        audioSources = session.devices.map {
+            AudioSource(id: $0.uniqueID, name: $0.localizedName)
         }
     }
 
-    func selectMicrophoneDevice(_ id: String) {
-        selectedMicrophoneDeviceID = id
-        refreshMicrophones()
+    func selectAudioSource(_ id: String) {
+        selectedAudioSourceID = id
+        refreshAudioSources()
     }
 
     // MARK: Start / stop
@@ -274,7 +275,7 @@ final class StreamingController: ObservableObject {
                 lastError = "NDI runtime not loaded — install the NDI SDK from https://ndi.video/sdk."
                 return
             }
-            guard await ensureMicrophoneReady() else {
+            guard await ensureAudioSourceReady() else {
                 desiredActive = false
                 return
             }
@@ -283,11 +284,18 @@ final class StreamingController: ObservableObject {
             guard acceptsNewStreams, desiredActive else { return }
             guard let settings = currentStreamSettings else {
                 desiredActive = false
-                lastError = "No microphone available. Connect a microphone and try again."
+                lastError = "No audio source available. Connect an audio input and try again."
                 return
             }
 
             let newStreamer = AudioStreamer(settings: settings, ndiSourceName: ndiSourceName)
+            newStreamer.onConnectionCountChange = { [weak self, weak newStreamer] count in
+                Task { @MainActor in
+                    guard let self, let newStreamer,
+                          self.streamer === newStreamer, self.isStreaming else { return }
+                    self.listenerCount = Int(max(0, count))
+                }
+            }
             streamer = newStreamer
             do {
                 try await newStreamer.start()
@@ -297,7 +305,7 @@ final class StreamingController: ObservableObject {
                     lastError = nil
                 }
             } catch {
-                NSLog("[ndi-bar] microphone start failed: \(error)")
+                NSLog("[ndi-bar] audio source start failed: \(error)")
                 if streamer === newStreamer { streamer = nil }
                 desiredActive = false
                 isStreaming = false
@@ -308,14 +316,14 @@ final class StreamingController: ObservableObject {
     }
 
     private var currentStreamSettings: AudioStreamSettings? {
-        if selectedMicrophoneDeviceID == MicrophoneDevice.systemDefaultID {
+        if selectedAudioSourceID == AudioSource.systemDefaultID {
             guard let device = AVCaptureDevice.default(for: .audio) else { return nil }
-            return AudioStreamSettings(microphoneDeviceID: device.uniqueID)
+            return AudioStreamSettings(deviceID: device.uniqueID)
         }
-        guard microphoneDevices.contains(where: { $0.id == selectedMicrophoneDeviceID }) else {
+        guard audioSources.contains(where: { $0.id == selectedAudioSourceID }) else {
             return nil
         }
-        return AudioStreamSettings(microphoneDeviceID: selectedMicrophoneDeviceID)
+        return AudioStreamSettings(deviceID: selectedAudioSourceID)
     }
 
     private func scheduleActiveStreamRestart() {
@@ -345,7 +353,7 @@ final class StreamingController: ObservableObject {
     func requestMicrophonePermission() async {
         _ = await AVCaptureDevice.requestAudioAccess()
         refreshPermissionState()
-        refreshMicrophones()
+        refreshAudioSources()
     }
 
     /// Deep-links to System Settings → Privacy & Security → Microphone.
@@ -355,7 +363,7 @@ final class StreamingController: ObservableObject {
         }
     }
 
-    private func ensureMicrophoneReady() async -> Bool {
+    private func ensureAudioSourceReady() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
             microphoneAuthorization = .authorized
@@ -376,16 +384,16 @@ final class StreamingController: ObservableObject {
             return false
         }
 
-        refreshMicrophones()
-        if selectedMicrophoneDeviceID == MicrophoneDevice.systemDefaultID {
+        refreshAudioSources()
+        if selectedAudioSourceID == AudioSource.systemDefaultID {
             guard AVCaptureDevice.default(for: .audio) != nil else {
-                lastError = "No microphone detected. Connect a microphone and try again."
+                lastError = "No audio input detected. Connect an audio input and try again."
                 return false
             }
             return true
         }
-        guard microphoneDevices.contains(where: { $0.id == selectedMicrophoneDeviceID }) else {
-            lastError = "Selected microphone is not available. Choose another microphone or use System Default."
+        guard audioSources.contains(where: { $0.id == selectedAudioSourceID }) else {
+            lastError = "Selected audio source is not available. Choose another source or use System Default."
             return false
         }
         return true
