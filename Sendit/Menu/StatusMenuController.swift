@@ -76,7 +76,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         // React to state changes so the menubar icon updates even while open.
         controller.$isStreaming
-            .combineLatest(controller.$listenerCount, controller.$sourcePrefix, controller.$ndiRuntimeMissing)
+            .combineLatest(controller.$listenerCount, controller.$sourceName, controller.$ndiRuntimeMissing)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButtonIcon() }
             .store(in: &cancellables)
@@ -125,7 +125,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 string: " \(listeners)",
                 attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
             )
-            button.toolTip = "Sendit — sharing \(controller.ndiSourceName) · \(Self.listenerPhrase(listeners))"
+            button.toolTip = "Sendit — sharing \(controller.ndiFullSourceName) · \(Self.listenerPhrase(listeners))"
         } else {
             button.attributedTitle = NSAttributedString(string: "")
             button.toolTip = controller.ndiRuntimeMissing

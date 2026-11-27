@@ -49,11 +49,17 @@ struct SettingsView: View {
             }
 
             Section("NDI source") {
-                TextField("Source prefix", text: $controller.sourcePrefix)
-                    .textFieldStyle(.roundedBorder)
-                Text("The audio source appears as \"\(controller.ndiSourceName)\" on the network.")
+                TextField(
+                    "Source name",
+                    text: $controller.sourceName,
+                    prompt: Text(StreamingController.defaultSourceName)
+                )
+                .textFieldStyle(.roundedBorder)
+                .help("Leave empty to use \"\(StreamingController.defaultSourceName)\". Renaming a running source makes receivers select it again.")
+                Text("Receivers list it as \"\(controller.ndiFullSourceName)\". NDI always puts your Mac's network name in front of the source name.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Audio source") {

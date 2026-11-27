@@ -88,8 +88,10 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   - live `listenerCount` (NDI connection count, pushed by `AudioStreamer`
     on change; `nil` when not sharing) shown next to the menubar icon
   - published `capturingDeviceID` (input actually open, `nil` while closed)
-  - persisted preferences (`UserDefaults`: sourcePrefix,
-    selectedAudioSourceID, capturesOnDemand, startsSharingOnLaunch)
+  - persisted preferences (`UserDefaults`:
+    sourceName (empty = "Sendit"), selectedAudioSourceID, capturesOnDemand,
+    startsSharingOnLaunch). The NDI source name is exactly the source name;
+    the runtime prefixes it with the uppercased hostname.
   - start-sharing-on-launch at the end of `boot()`
   - the microphone TCC gate (requested when sharing starts — never from a
     receiver connecting — so prompts only follow a user action or launch)

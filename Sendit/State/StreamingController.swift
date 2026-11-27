@@ -14,15 +14,19 @@ final class StreamingController: ObservableObject {
     // MARK: Persisted preferences
 
     private enum Keys {
-        static let sourcePrefix = "sourcePrefix"
+        static let sourceName = "sourceName"
         static let selectedAudioSourceID = "selectedAudioSourceID"
         static let capturesOnDemand = "capturesOnDemand"
         static let startsSharingOnLaunch = "startsSharingOnLaunch"
     }
 
-    @Published var sourcePrefix: String {
+    /// Source name used when the user leaves the field empty.
+    static let defaultSourceName = "Sendit"
+
+    /// What the user typed; empty means `defaultSourceName`.
+    @Published var sourceName: String {
         didSet {
-            UserDefaults.standard.set(sourcePrefix, forKey: Keys.sourcePrefix)
+            UserDefaults.standard.set(sourceName, forKey: Keys.sourceName)
             scheduleActiveStreamRestart()
         }
     }
@@ -101,8 +105,24 @@ final class StreamingController: ObservableObject {
 
     /// Name the source is (or will be) announced under on the network.
     var ndiSourceName: String {
-        "\(sourcePrefix) – Audio"
+        let trimmed = sourceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? Self.defaultSourceName : trimmed
     }
+
+    /// What receivers list: NDI always prefixes the source name with this
+    /// Mac's uppercased hostname, e.g. "MY-MAC.LOCAL (Sendit)".
+    var ndiFullSourceName: String {
+        "\(Self.ndiMachineName) (\(ndiSourceName))"
+    }
+
+    /// NDI's machine name: `gethostname()` uppercased, matching what the
+    /// runtime announces (checked against NDI 5.6).
+    static let ndiMachineName: String = {
+        var buffer = [CChar](repeating: 0, count: Int(MAXHOSTNAMELEN) + 1)
+        guard gethostname(&buffer, buffer.count) == 0 else { return "THIS-MAC" }
+        let name = String(cString: buffer)
+        return name.isEmpty ? "THIS-MAC" : name.uppercased()
+    }()
 
     // MARK: Internals
 
@@ -120,7 +140,7 @@ final class StreamingController: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        self.sourcePrefix = (d.string(forKey: Keys.sourcePrefix)?.nilIfEmpty) ?? Host.defaultSourcePrefix()
+        self.sourceName = d.string(forKey: Keys.sourceName) ?? ""
         self.selectedAudioSourceID = d.string(forKey: Keys.selectedAudioSourceID) ?? AudioSource.systemDefaultID
         self.capturesOnDemand = d.object(forKey: Keys.capturesOnDemand) as? Bool ?? true
         self.startsSharingOnLaunch = d.bool(forKey: Keys.startsSharingOnLaunch)
@@ -436,29 +456,6 @@ final class StreamingController: ObservableObject {
 }
 
 // MARK: - Helpers
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
-}
-
-private enum Host {
-    static func defaultSourcePrefix() -> String {
-        if let name = Host.computerName() { return name }
-        return "Mac"
-    }
-
-    private static func computerName() -> String? {
-        // Strip ".local" and any further domain components. Falls back to
-        // nil on failure.
-        if let name = ProcessInfo.processInfo.hostName
-            .split(separator: ".")
-            .first
-            .map(String.init) {
-            return name.isEmpty ? nil : name
-        }
-        return nil
-    }
-}
 
 private extension AVCaptureDevice {
     static func requestAudioAccess() async -> Bool {

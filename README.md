@@ -128,7 +128,7 @@ plug it back in, switch to `System Default`, or pick another input.
 Switching the audio source (or the on-demand option) while sharing is
 seamless for receivers: the NDI source stays up and only the capture device
 behind it is swapped, so receivers hear a short gap but stay connected.
-Changing the **source prefix** renames the NDI source, which needs a new
+Changing the **source name** renames the NDI source, which needs a new
 sender; receivers then have to select the source again. Audio is sent at the
 device's native sample rate and channel count, converted to NDI's planar
 Float32 format. A device switch may change either, and NDI carries both with
@@ -155,9 +155,10 @@ metadata at all.
 
 ## Receiving the audio
 
-The source is announced as `<prefix> – Audio`. The prefix defaults to your
-Mac's hostname and can be changed in Settings. NDI receivers list it under
-your Mac's name.
+The source name defaults to `Sendit` and can be changed in **Settings → NDI
+source** (leave the field empty for the default). NDI always puts the Mac's
+network name in front of it, so receivers list it as, for example,
+`MY-MAC.LOCAL (Sendit)`. Settings shows the exact name for your Mac.
 
 - **Quick check:** in [NDI Tools](https://ndi.video/tools), open **NDI Studio
   Monitor** (or Video Monitor) and pick the Sendit source. The video area
