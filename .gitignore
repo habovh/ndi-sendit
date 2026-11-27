@@ -17,7 +17,7 @@ DerivedData/
 *.dSYM
 
 # xcodegen output — regenerated from project.yml, don't commit
-ndi-bar.xcodeproj/
+Sendit.xcodeproj/
 
 # Swift Package Manager
 .build/

@@ -1,25 +1,33 @@
 # AGENTS.md
 
 ## Purpose
-- Repository guidance for agentic coding tools working in ndi-bar.
-- Project is a macOS menu bar NDI screen sender (SwiftUI + AppKit).
-- Primary target: `ndi-bar`; unit-test target: `ndi-barTests`.
+- Repository guidance for agentic coding tools working in Sendit.
+- Project is a macOS menu bar app that shares an audio input (mic, interface,
+  virtual device) as an audio-only NDI source (SwiftUI + AppKit). UI calls
+  it an "audio source"; only TCC wording says "Microphone" (macOS's term).
+- Primary target: `Sendit`; unit-test target: `SenditTests`.
 
 ## Repository Layout
 - `project.yml` — xcodegen manifest. Single source of truth for the Xcode project.
-- `ndi-bar/` — Swift sources, entitlements, Info.plist, Assets.xcassets.
+- `Sendit/` — Swift sources, entitlements, Info.plist, Assets.xcassets.
   - `NDI/` — Runtime loader and C-struct mirrors for libndi.dylib.
-  - `Capture/` — ScreenCaptureKit enumeration and per-display streaming.
+  - `Capture/` — `AudioStreamer` (AVCaptureSession audio input → NDI).
+  - `Lifecycle/` — termination gate, `LaunchAtLoginController` (SMAppService).
   - `State/` — `StreamingController` (the @MainActor ObservableObject).
   - `Update/` — self-updater (GitHub Releases check, verified in-place install).
   - `Menu/` — NSStatusItem/NSMenu controller.
-  - `UI/` — SwiftUI Settings view.
-- `ndi-barTests/` — capture configuration and lifecycle unit tests.
+  - `UI/` — SwiftUI Settings view and first-launch `OnboardingView`
+    (shown once, gated by the `hasCompletedOnboarding` default in AppDelegate;
+    closing the window counts as completed).
+- `SenditTests/` — updater logic unit tests.
+- `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
+  `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
+  original on purpose: SF Symbols must not be used in app icons.
 - `Makefile` — `make gen | open | build | release | run | clean`.
 
 ## Tooling / Environment
 - Xcode 16+ required (Swift 5.10, macOS 14+ deployment target).
-- `xcodegen` required to materialize `ndi-bar.xcodeproj`. Install with
+- `xcodegen` required to materialize `Sendit.xcodeproj`. Install with
   `brew install xcodegen`; then `make gen`.
 - `libndi.dylib` is loaded at runtime via `dlopen`. The build does NOT link
   against the NDI SDK, so the project compiles even without the SDK
@@ -36,7 +44,7 @@
 
 Raw xcodebuild equivalents:
 ```sh
-xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
+xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   -configuration Debug -destination 'platform=macOS' build
 ```
 
@@ -50,7 +58,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   ```
   Signing identity defaults to `Developer ID Application`. Notary
   credentials are loaded from the keychain profile in `NOTARY_PROFILE`
-  (default: `NDIBAR_NOTARY`). Store them once via `make notary-login`.
+  (default: `SENDIT_NOTARY`). Store them once via `make notary-login`.
 - `make dist` does: sign Release build → verify codesign → zip → notarize
   via `xcrun notarytool submit --wait` → staple ticket → re-zip → sha256.
 - Do NOT commit a Team ID to `project.yml`. Keep it in env.
@@ -59,7 +67,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 
 ## Test Commands
 ```sh
-xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
+xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   -destination 'platform=macOS' test
 ```
 
@@ -68,44 +76,66 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   static-check signal. Do not add linters unless explicitly requested.
 
 ## Architecture Notes (Important)
-- `NDIBarApp.swift` is the `@main` entry point; it uses
+- `SenditApp.swift` is the `@main` entry point; it uses
   `@NSApplicationDelegateAdaptor` because menubar apps still need
   `NSStatusItem` wiring via AppKit.
 - `AppDelegate` is `@MainActor` and owns the `StreamingController` plus the
   `StatusMenuController`.
 - `StreamingController` (`@MainActor`, `ObservableObject`) coordinates:
   - NDI runtime loading
-  - display enumeration (`SCShareableContent` + `NSScreen.localizedName`)
-  - start/stop lifecycle per-display
-  - persisted preferences (`UserDefaults`: sourcePrefix, fps, resolutionCap,
-    customResolutionWidth/Height, showsCursor, captureAudio,
-    captureMicrophone, selectedMicrophoneDeviceID, selectedCameraDeviceID,
-    cameraMicrophoneDeviceID; migrates limitTo1080p)
-  - screen-recording permission gate
-  - the camera + microphone NDI source (`CameraStreamer` lifecycle, camera
-    enumeration, camera/microphone TCC gates)
-- `DisplayStreamer` is NOT @MainActor — SCStream delivery callbacks must
-  never touch the main actor on the hot path. It uses two dedicated serial
-  queues (`captureQueue`, `audioQueue`).
-- `CameraStreamer` mirrors that discipline for the camera + microphone NDI
-  source: AVCaptureSession configuration and blocking start/stop run on
-  `sessionQueue`; video/audio delivery stays on `videoQueue`/`audioQueue`.
-  At most one camera source runs at a time, independent of display streams.
+  - audio source enumeration (refreshed on AVCaptureDevice connect/disconnect)
+  - start/stop lifecycle of the single audio source
+  - live `listenerCount` (NDI connection count, pushed by `AudioStreamer`
+    on change; `nil` when not sharing) shown next to the menubar icon
+  - published `capturingDeviceID` (input actually open, `nil` while closed)
+  - persisted preferences (`UserDefaults`:
+    sourceName (empty = "Sendit"), selectedAudioSourceID, capturesOnDemand,
+    startsSharingOnLaunch). The NDI source name is exactly the source name;
+    the runtime prefixes it with the uppercased hostname.
+  - start-sharing-on-launch at the end of `boot()`
+  - the microphone TCC gate (requested when sharing starts — never from a
+    receiver connecting — so prompts only follow a user action or launch)
+- `AudioStreamer` is NOT @MainActor — capture delivery must never touch the
+  main actor on the hot path. AVCaptureSession configuration and blocking
+  start/stop run on `sessionQueue`; audio delivery stays on `audioQueue`.
+  `AVCaptureAudioDataOutput.audioSettings` requests planar Float32 so every
+  device format reaches NDI. At most one audio source runs at a time.
+- On-demand capture (`capturesOnDemand`, default on): `start()` only
+  announces the NDI sender. The 250 ms connection poll (on `audioQueue`) hops to
+  the main actor on change; ≥1 receiver opens the AVCaptureSession, 0
+  receivers closes it after `idleCaptureGracePeriod` (3 s). Session
+  open/close is serialized by a main-actor reconcile loop (`captureTask`);
+  `stop()` awaits it before tearing down. System Default is resolved each
+  time capture opens. A capture failure posts `.audioStreamFailed`, which
+  stops sharing and surfaces the error.
+- Input / capture-mode changes go through `AudioStreamer.apply(_:)`: the
+  sender stays up and the reconcile loop swaps the session (it compares
+  `sessionRequestedDeviceID` with `settings.deviceID`). Only a source-name
+  change recreates the sender — NDI cannot rename a sender, and receivers
+  track sources by name, so never put the device name in the source name.
+- Metadata: `publishMetadata()` sends `<ndi_product>` + `<sendit_audio_source
+  name=…>` as connection metadata and as a metadata frame, on start, on input
+  switch and when capture opens. It runs on `audioQueue` (serialized with
+  audio sends, drained before sender destruction). Metadata symbols are
+  resolved with `try?` so an old runtime without them still streams.
+- Audio-only by design: no ScreenCaptureKit, no camera, no video frames.
+  Do not reintroduce them — they bring back Screen Recording / Camera TCC
+  prompts and entitlements.
 - `UpdateController` (@MainActor, owned by AppDelegate) self-updates the app:
-  checks `releases/latest` for repo `R44VC0RP/ndi-bar` daily and on demand,
+  checks `releases/latest` for repo `habovh/ndi-sendit` daily and on demand,
   then downloads the release zip, verifies sha256 + `codesign --verify` +
   Team ID match (ad-hoc dev builds accept any Developer ID team), swaps the
   bundle via same-volume renames, and relaunches after graceful termination.
   Pure logic lives in `UpdateModels.swift` and is covered by unit tests.
-  Release asset names must stay `ndi-bar-v<X.Y.Z>.zip` (+ `.zip.sha256`) —
+  Release asset names must stay `sendit-v<X.Y.Z>.zip` (+ `.zip.sha256`) —
   the updater resolves them by that convention.
 - `NDILibrary` is a singleton that dlopen's libndi.dylib. All NDI C entry
   points are resolved via `dlsym` and stored as `@convention(c)` function
   pointers in `NDITypes.swift`. Do not introduce a bridging header.
 - `NDISender` creation and destruction run on its dedicated off-main lifecycle
   queue. Graceful teardown awaits explicit destruction after callback drains;
-  RAII provides a defensive off-main fallback. One sender per display, plus
-  one for the camera source when active.
+  RAII provides a defensive off-main fallback. One sender for the audio
+  source; it is created with `clock_video` and `clock_audio` both false.
 
 ## Code Style Guidelines
 
@@ -123,7 +153,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 ### Types and Declarations
 - `struct` for SwiftUI views, value types, and mirrors of NDI C structs.
 - `class` (usually `final`) for `ObservableObject`, `NS*` subclasses,
-  `DisplayStreamer`, and `NDISender`.
+  `AudioStreamer`, and `NDISender`.
 - `enum` for modes, state, and preference keys.
 - Use `private`/`fileprivate` aggressively.
 - Maintain `@MainActor` isolation for UI/app orchestration types.
@@ -131,38 +161,35 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   explicitly (`Task { @MainActor in ... }` or `MainActor.run { ... }`).
 
 ### Naming Conventions
-- Types: `UpperCamelCase` (`DisplayStreamer`, `StreamingController`).
+- Types: `UpperCamelCase` (`AudioStreamer`, `StreamingController`).
 - Properties/functions/locals: `lowerCamelCase`.
 - Boolean names as predicates (`isStreaming`, `ndiReady`).
 - Keep NDI C struct/function names exactly as in the NDI SDK headers
-  (`NDIlib_video_frame_v2_t`) to make grepping against docs easy.
+  (`NDIlib_audio_frame_v3_t`) to make grepping against docs easy.
 
 ### Concurrency and Async Work
 - Use `Task { ... }` for async work triggered from sync callbacks.
 - Never block the main thread with capture I/O or NDI calls.
-- SCStream delivery callbacks run on `captureQueue` / `audioQueue` — do not
-  `Task.detached` out of them unless absolutely required; just do the NDI
-  call inline.
-- NDI async sending (`NDIlib_send_send_video_async_v2`) requires the pixel
-  buffer to remain valid until the NEXT async send completes. Current code
-  uses the synchronous v2 API to avoid that hazard. If you switch to async,
-  implement the double-buffered retain discipline or wire up the async
-  completion handler.
+- Audio delivery callbacks run on `audioQueue` — do not `Task.detached` out
+  of them unless absolutely required; just do the NDI call inline.
 
 ### Error Handling
 - Prefer graceful fallback over hard failure.
 - NDI SDK missing → surface a menubar error and link to ndi.video/sdk; do
   not crash.
-- Screen recording permission missing → show one alert on boot, then just
-  leave the menu showing the error state.
+- Microphone permission denied → disable "Share Audio Source" and offer
+  "Open Privacy Settings…" in the menu; do not nag with alerts.
 - Use `NSLog` for diagnostic output in capture/NDI paths; avoid `print`.
 
 ### State Management and Side Effects
 - `LSUIElement` must stay true. Do not introduce a Dock icon or main window.
-- Do not add app sandbox entitlements — screen capture and system audio
-  capture both break under the sandbox without per-feature setup we haven't
-  done.
+- Do not add app sandbox entitlements — dlopen of the user-installed NDI SDK
+  and NDI networking need per-feature setup we haven't done.
+- Keep permissions minimal: the only TCC permission is Microphone, the only
+  device entitlement is `com.apple.security.device.audio-input`.
 - Preserve the menubar-only activation policy: `NSApp.setActivationPolicy(.accessory)`.
+- Launch at login uses `SMAppService.mainApp`; the system login-item state is
+  the source of truth, never mirror it into `UserDefaults`.
 
 ### NDI trademark / licensing
 - Keep the "About NDI®" menu item and Settings footer referring to NDI as a
@@ -173,40 +200,35 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 
 ## Ad-hoc TCC quirk (important for the install loop)
 - Every `make install` produces a new cdhash (ad-hoc signing is content-
-  addressable). macOS 14+ TCC binds the Screen Recording grant to cdhash,
-  so the stored grant becomes orphaned — the Settings toggle still shows
-  ON but `CGPreflightScreenCaptureAccess()` returns false.
-- `make install` therefore runs `tccutil reset ScreenCapture` right before
-  launching the freshly installed .app. This is intentional; do not
-  remove it. The reset means every install cycle leaves TCC in a "not
-  determined" state so `CGRequestScreenCaptureAccess()` actually shows
-  macOS's native prompt when the user clicks "Grant Screen Recording".
-- `make reset-tcc` exists as a standalone escape hatch (e.g. when debugging
-  a stale grant from a prior bundle id / install path).
+  addressable), which can orphan a stored TCC grant.
+- `make install` therefore runs `tccutil reset Microphone` right before
+  launching the freshly installed .app. This is intentional; do not remove
+  it. macOS then shows its native prompt the first time "Share Audio Source"
+  is clicked.
+- `make reset-tcc` exists as a standalone escape hatch.
 - When signing with a real Developer ID (`make dist`), TCC binds to Team
   ID instead, and the reset-on-install hack is no longer necessary.
 
 ## Change Safety Checklist (for agents)
 - Run `make gen && make build` after code changes.
-- If you modify any file under `ndi-bar/` you usually don't need to re-run
+- If you modify any file under `Sendit/` you usually don't need to re-run
   `make gen`; xcodegen picks up files by path. Re-run it when adding a new
   file AND you don't see it in Xcode, or when editing `project.yml`.
-- If you change `UserDefaults` keys, add migration logic in
-  `StreamingController.init` — users will already have values stored.
-- `ndi-bar/ndi-bar.entitlements` and `ndi-bar/Info.plist` are GENERATED by
+- The app is unreleased: `UserDefaults` keys may be renamed freely for now.
+  Once a release ships, add migration logic in `StreamingController.init`
+  for any key change.
+- `Sendit/Sendit.entitlements` and `Sendit/Info.plist` are GENERATED by
   xcodegen from the `entitlements.properties` and `info.properties` blocks
   in `project.yml`. Never edit the generated files directly — `make gen`
-  silently overwrites them. Both v0.3.1 camera bugs shipped this way.
-- Hardened-runtime (release) builds require device entitlements
-  (`com.apple.security.device.camera` / `.audio-input`) or macOS silently
-  denies access with no prompt; missing `NS*UsageDescription` keys make TCC
-  kill the app on first access. Ad-hoc dev builds mask both failure modes
-  because hardened runtime is disabled. The `make sign` gate now verifies
-  entitlements and usage descriptions in the built app.
-- If you change entitlements, re-verify that screen capture + system audio
-  still work in a fresh `.app` (SwiftPM-built binaries have historically
-  stripped entitlements silently; here we use xcodebuild so it should be
-  fine, but sanity-check).
+  silently overwrites them.
+- Hardened-runtime (release) builds require
+  `com.apple.security.device.audio-input` or macOS silently denies
+  microphone access with no prompt; a missing `NSMicrophoneUsageDescription`
+  makes TCC kill the app on first access. Ad-hoc dev builds mask both failure
+  modes because hardened runtime is disabled. The `make sign` gate verifies
+  the audio entitlement and usage description, and rejects the camera
+  entitlement.
+- If you change entitlements, re-verify microphone capture in a fresh `.app`.
 - Never introduce a bridging header for NDI. If you need a new NDI symbol,
   add the typealias to `NDITypes.swift` and `dlsym` it in `NDILibrary.swift`.
 

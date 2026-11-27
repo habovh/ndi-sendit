@@ -1,4 +1,4 @@
-# ndi-bar — native macOS menubar NDI screen sender
+# Sendit — native macOS menubar NDI microphone sender
 #
 # Common entry points. xcodegen generates the .xcodeproj from project.yml.
 
@@ -8,17 +8,19 @@ SHELL := /bin/bash
 # every multi-command recipe explicitly with this as well.
 FAIL_FAST := set -eu -o pipefail
 
-PROJECT       := ndi-bar.xcodeproj
-SCHEME        := ndi-bar
+PROJECT       := Sendit.xcodeproj
+SCHEME        := Sendit
 CONFIGURATION ?= Debug
 DESTINATION   := platform=macOS
 INSTALL_DIR   ?= $(HOME)/Applications
 
 # --- Release signing / notarization -----------------------------------------
 # Keep credentials and machine-specific Xcode selection outside this file:
-#   TEAM_ID=ABCDE12345 NOTARY_PROFILE=NDIBAR_NOTARY make dist
+#   TEAM_ID=ABCDE12345 NOTARY_PROFILE=SENDIT_NOTARY make dist
 TEAM_ID             ?=
-NOTARY_PROFILE      ?= NDIBAR_NOTARY
+NOTARY_PROFILE      ?= SENDIT_NOTARY
+# GitHub repository the in-app updater reads (UpdateController.repository).
+RELEASE_REPO        ?= habovh/ndi-sendit
 SIGN_IDENTITY       ?= Developer ID Application
 DIST_DIR            := dist
 RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData
@@ -39,32 +41,37 @@ ifeq ($(BUILD_IS_VALID),)
 $(error project.yml CURRENT_PROJECT_VERSION is missing or invalid; expected a positive integer)
 endif
 
-ZIP_NAME      := ndi-bar-v$(VERSION).zip
+ZIP_NAME      := sendit-v$(VERSION).zip
 CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
 
-.PHONY: help gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist _release-path-gate
+.PHONY: help icon gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist publish _release-path-gate
 
 help:
 	@echo "make gen                - generate $(PROJECT) from project.yml"
+	@echo "make icon               - redraw the app icon set and docs/sendit-icon.png"
 	@echo "make open               - open the generated project in Xcode"
 	@echo "make build              - xcodebuild Debug (no release credentials)"
 	@echo "make release            - xcodebuild Release, ad-hoc signed"
 	@echo "make test               - run unit tests"
 	@echo "make strict-concurrency - build with complete Swift concurrency checks"
-	@echo "make run                - build Debug and launch the app"
-	@echo "make kill               - terminate any running ndi-bar process"
+	@echo "make run                - build Debug and launch the app (extra launch arguments: RUN_ARGS=\"...\")"
+	@echo "make kill               - terminate any running Sendit process"
 	@echo "make install            - build Release and copy the app to $(INSTALL_DIR)"
 	@echo "make uninstall          - remove the app from $(INSTALL_DIR)"
-	@echo "make reset-tcc          - clear stale local-development media grants"
+	@echo "make reset-tcc          - clear stale local-development microphone grants"
 	@echo "make clean              - xcodebuild clean"
 	@echo ""
 	@echo "Distribution (requires Apple Developer Program credentials):"
 	@echo "  TEAM_ID=ABCDE12345 make notary-login - store notary credentials once"
 	@echo "  TEAM_ID=ABCDE12345 make sign         - clean Developer-ID build + verify"
 	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum"
+	@echo "  make publish                         - upload dist/ as a DRAFT GitHub release on $(RELEASE_REPO)"
 	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
+
+icon:
+	swift scripts/render-app-icon.swift Sendit/Assets.xcassets/AppIcon.appiconset docs/sendit-icon.png
 
 gen:
 	@command -v xcodegen >/dev/null 2>&1 || { echo 'error: xcodegen missing — install it with brew install xcodegen' >&2; exit 1; }
@@ -115,11 +122,11 @@ run: build
 	@$(FAIL_FAST); \
 	APP_PATH=$$(xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration "$(CONFIGURATION)" -showBuildSettings 2>/dev/null | awk -F' = ' '/ BUILT_PRODUCTS_DIR / { print $$2; exit }')/$(SCHEME).app; \
 	test -d "$$APP_PATH"; \
-	echo "Launching $$APP_PATH"; \
-	open "$$APP_PATH"
+	echo "Launching $$APP_PATH $(RUN_ARGS)"; \
+	open -n "$$APP_PATH" --args $(RUN_ARGS)
 
 kill:
-	@pkill -x "$(SCHEME)" 2>/dev/null && echo "ndi-bar terminated" || echo "ndi-bar not running"
+	@pkill -x "$(SCHEME)" 2>/dev/null && echo "Sendit terminated" || echo "Sendit not running"
 
 install: gen
 	@xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration Release -destination '$(DESTINATION)' build
@@ -132,12 +139,11 @@ install: gen
 	rm -rf "$(INSTALL_DIR)/$(SCHEME).app"; \
 	cp -R "$$APP_PATH" "$(INSTALL_DIR)/$(SCHEME).app"; \
 	echo "Installed to $(INSTALL_DIR)/$(SCHEME).app"; \
-	echo "Resetting TCC so the fresh cdhash gets clean media grants…"; \
-	tccutil reset ScreenCapture com.ryanvogel.ndi-bar >/dev/null 2>&1 || true; \
-	tccutil reset Microphone com.ryanvogel.ndi-bar >/dev/null 2>&1 || true; \
+	echo "Resetting TCC so the fresh cdhash gets a clean microphone grant…"; \
+	tccutil reset Microphone io.becker.ndi-sendit >/dev/null 2>&1 || true; \
 	open "$(INSTALL_DIR)/$(SCHEME).app"; \
 	echo ""; \
-	echo "Click the menubar icon → Grant Screen Recording → Allow, then relaunch."
+	echo "Click the menubar icon → Share Microphone → Allow when macOS prompts."
 
 uninstall:
 	@$(FAIL_FAST); \
@@ -150,9 +156,8 @@ uninstall:
 reset-tcc:
 	@pkill -x "$(SCHEME)" 2>/dev/null || true
 	@sleep 0.3
-	tccutil reset ScreenCapture com.ryanvogel.ndi-bar
-	tccutil reset Microphone com.ryanvogel.ndi-bar
-	@echo "Relaunch ndi-bar and grant Screen Recording / Microphone when macOS prompts."
+	tccutil reset Microphone io.becker.ndi-sendit
+	@echo "Relaunch Sendit and allow microphone access when macOS prompts."
 
 # One-time interactive storage of notarytool credentials in the login keychain.
 notary-login:
@@ -237,7 +242,7 @@ _release-path-gate:
 		echo 'error: lipo could not inspect release executable architectures' >&2; \
 		exit 1; \
 	fi; \
-	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/ndi-bar-path-gate.XXXXXX"); \
+	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-path-gate.XXXXXX"); \
 	trap 'rm -rf "$$VERIFY_DIR"' EXIT; \
 	for ARCH in arm64 x86_64; do \
 		[[ " $$ARCHS " == *" $$ARCH "* ]] || { echo "error: required architecture missing from release executable: $$ARCH" >&2; exit 1; }; \
@@ -295,7 +300,7 @@ sign: gen
 	test -f "$$EXECUTABLE" || { echo "error: release executable not found" >&2; exit 1; }; \
 	PATH_GATE_GREP=/usr/bin/grep PATH_GATE_NM=/usr/bin/nm RELEASE_EXECUTABLE="$$EXECUTABLE" \
 		$(MAKE) --no-print-directory _release-path-gate; \
-	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/ndi-bar-verify.XXXXXX"); \
+	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-verify.XXXXXX"); \
 	trap 'rm -rf "$$VERIFY_DIR"' EXIT; \
 	ENTITLEMENTS_PLIST="$$VERIFY_DIR/entitlements.plist"; \
 	codesign -d --entitlements :- "$$APP" > "$$ENTITLEMENTS_PLIST" 2>/dev/null; \
@@ -305,10 +310,10 @@ sign: gen
 	DISABLE_LIBRARY_VALIDATION=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.disable-library-validation' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
 	[[ "$$DISABLE_LIBRARY_VALIDATION" == 'true' ]] || { echo 'error: distribution app must contain com.apple.security.cs.disable-library-validation=true for dynamic libndi' >&2; exit 1; }; \
 	CAMERA_ENTITLEMENT=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
-	[[ "$$CAMERA_ENTITLEMENT" == 'true' ]] || { echo 'error: hardened runtime app must contain com.apple.security.device.camera=true for the camera source' >&2; exit 1; }; \
+	[[ "$$CAMERA_ENTITLEMENT" != 'true' ]] || { echo 'error: audio-only app must not request com.apple.security.device.camera' >&2; exit 1; }; \
 	AUDIO_ENTITLEMENT=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
 	[[ "$$AUDIO_ENTITLEMENT" == 'true' ]] || { echo 'error: hardened runtime app must contain com.apple.security.device.audio-input=true for microphone capture' >&2; exit 1; }; \
-	for USAGE_KEY in NSCameraUsageDescription NSMicrophoneUsageDescription NSScreenCaptureUsageDescription; do \
+	for USAGE_KEY in NSMicrophoneUsageDescription; do \
 		/usr/libexec/PlistBuddy -c "Print :$$USAGE_KEY" "$$APP/Contents/Info.plist" >/dev/null 2>&1 \
 			|| { echo "error: Info.plist is missing $$USAGE_KEY (TCC kills the app on first access without it)" >&2; exit 1; }; \
 	done; \
@@ -349,7 +354,7 @@ dist: sign
 	fi; \
 	rm -rf "$(DIST_DIR)"; \
 	mkdir -p "$(DIST_DIR)"; \
-	TMP_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/ndi-bar-dist.XXXXXX"); \
+	TMP_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-dist.XXXXXX"); \
 	trap 'rm -rf "$$TMP_DIR"' EXIT; \
 	SUBMISSION_ZIP="$$TMP_DIR/$(ZIP_NAME)"; \
 	NOTARY_JSON="$$TMP_DIR/notary-result.json"; \
@@ -373,3 +378,18 @@ dist: sign
 	(cd "$(DIST_DIR)" && shasum -a 256 "$(ZIP_NAME)" > "$(CHECKSUM_NAME)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
 	echo "Release artifact: $(ZIP_PATH)"; \
 	echo "Checksum:        $(CHECKSUM_PATH)"
+
+# Uploads the artifacts produced by `make dist` as a DRAFT release tagged
+# v$(VERSION). The in-app updater reads releases/latest, which ignores drafts
+# and prereleases, so nothing reaches users until the draft is published by
+# hand on GitHub. Asset names must stay sendit-v<X.Y.Z>.zip (+ .sha256).
+publish:
+	@$(FAIL_FAST); \
+	command -v gh >/dev/null 2>&1 || { echo 'error: GitHub CLI missing — install it with brew install gh' >&2; exit 1; }; \
+	[[ -f "$(ZIP_PATH)" && -f "$(CHECKSUM_PATH)" ]] || { echo 'error: $(ZIP_PATH) and $(CHECKSUM_PATH) not found; run TEAM_ID=... make dist first' >&2; exit 1; }; \
+	(cd "$(DIST_DIR)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
+	BUNDLED_VERSION=$$(unzip -p "$(ZIP_PATH)" "$(SCHEME).app/Contents/Info.plist" | plutil -extract CFBundleShortVersionString raw -o - -); \
+	[[ "$$BUNDLED_VERSION" == "$(VERSION)" ]] || { echo "error: archive contains version $$BUNDLED_VERSION, project.yml says $(VERSION)" >&2; exit 1; }; \
+	gh release create "v$(VERSION)" "$(ZIP_PATH)" "$(CHECKSUM_PATH)" \
+		--repo "$(RELEASE_REPO)" --title "Sendit $(VERSION)" --generate-notes --draft; \
+	echo "Draft release v$(VERSION) created on $(RELEASE_REPO). Review and publish it on GitHub."
