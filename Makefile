@@ -46,10 +46,11 @@ CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
 
-.PHONY: help gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist publish _release-path-gate
+.PHONY: help icon gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist publish _release-path-gate
 
 help:
 	@echo "make gen                - generate $(PROJECT) from project.yml"
+	@echo "make icon               - redraw the app icon set and docs/sendit-icon.png"
 	@echo "make open               - open the generated project in Xcode"
 	@echo "make build              - xcodebuild Debug (no release credentials)"
 	@echo "make release            - xcodebuild Release, ad-hoc signed"
@@ -68,6 +69,9 @@ help:
 	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum"
 	@echo "  make publish                         - upload dist/ as a DRAFT GitHub release on $(RELEASE_REPO)"
 	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
+
+icon:
+	swift scripts/render-app-icon.swift Sendit/Assets.xcassets/AppIcon.appiconset docs/sendit-icon.png
 
 gen:
 	@command -v xcodegen >/dev/null 2>&1 || { echo 'error: xcodegen missing — install it with brew install xcodegen' >&2; exit 1; }

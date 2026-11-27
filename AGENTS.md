@@ -20,6 +20,9 @@
     (shown once, gated by the `hasCompletedOnboarding` default in AppDelegate;
     closing the window counts as completed).
 - `SenditTests/` — updater logic unit tests.
+- `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
+  `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
+  original on purpose: SF Symbols must not be used in app icons.
 - `Makefile` — `make gen | open | build | release | run | clean`.
 
 ## Tooling / Environment

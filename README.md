@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/sendit-icon.png" width="160" alt="Sendit app icon: a radio tower broadcasting waves">
+</p>
+
 # Sendit for NDI®
 
 Native macOS menubar app that shares any audio input on your Mac (a
