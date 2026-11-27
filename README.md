@@ -28,6 +28,7 @@ The menubar icon is `dot.radiowaves.up.forward`, driven by its variable value:
 
 | State | Icon |
 |---|---|
+| NDI runtime missing | `exclamationmark.triangle` |
 | Not sharing / error | dot only (0%) |
 | Shared, nobody connected | all waves lit (100%) |
 | Shared, at least one receiver | waves ramp 0 → 100% in a loop |

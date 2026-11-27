@@ -68,6 +68,9 @@ final class StreamingController: ObservableObject {
     /// `nil` while the source isn't being shared.
     @Published private(set) var listenerCount: Int?
     @Published private(set) var ndiReady: Bool = false
+    /// True once loading libndi was attempted and failed (unlike `!ndiReady`,
+    /// which is also true before the first attempt at launch).
+    @Published private(set) var ndiRuntimeMissing: Bool = false
     @Published private(set) var lastError: String?
     @Published private(set) var microphoneAuthorization: AVAuthorizationStatus =
         AVCaptureDevice.authorizationStatus(for: .audio)
@@ -176,6 +179,7 @@ final class StreamingController: ObservableObject {
         //   make run RUN_ARGS="-SenditSimulateMissingNDI YES -hasCompletedOnboarding NO"
         if UserDefaults.standard.bool(forKey: "SenditSimulateMissingNDI") {
             ndiReady = false
+            ndiRuntimeMissing = true
             lastError = NDILibrary.LoadError.libraryMissing.localizedDescription
             NSLog("[sendit] SenditSimulateMissingNDI is set; not loading NDI")
             return
@@ -184,9 +188,11 @@ final class StreamingController: ObservableObject {
         do {
             try NDILibrary.shared.load()
             ndiReady = true
+            ndiRuntimeMissing = false
             lastError = nil
         } catch {
             ndiReady = false
+            ndiRuntimeMissing = true
             lastError = error.localizedDescription
             NSLog("[sendit] NDI load failed: \(error.localizedDescription)")
         }

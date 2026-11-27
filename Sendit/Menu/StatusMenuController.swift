@@ -27,9 +27,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         static var configuration: NSImage.SymbolConfiguration {
             NSImage.SymbolConfiguration(pointSize: 15, weight: .regular, scale: .large)
         }
+        /// Shown instead of the waves while the NDI runtime is missing.
+        static let unavailableSymbolName = "exclamationmark.triangle"
+        /// The triangle is wide: 14 pt medium gives ~15x13 pt of ink, matching
+        /// the waves' ~15x15 pt.
+        static var unavailableConfiguration: NSImage.SymbolConfiguration {
+            NSImage.SymbolConfiguration(pointSize: 14, weight: .regular, scale: .medium)
+        }
     }
 
     private enum IconState: Equatable {
+        /// NDI runtime missing: nothing can be shared until it's installed.
+        case unavailable
         case idle
         case broadcasting
         case listened
@@ -67,7 +76,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         // React to state changes so the menubar icon updates even while open.
         controller.$isStreaming
-            .combineLatest(controller.$listenerCount, controller.$sourcePrefix)
+            .combineLatest(controller.$listenerCount, controller.$sourcePrefix, controller.$ndiRuntimeMissing)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButtonIcon() }
             .store(in: &cancellables)
@@ -94,6 +103,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         let state: IconState
         switch controller.listenerCount {
+        case _ where controller.ndiRuntimeMissing: state = .unavailable
         case nil: state = .idle
         case 0?: state = .broadcasting
         default: state = .listened
@@ -101,6 +111,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         applyIconState(state)
         button.setAccessibilityLabel({
             switch state {
+            case .unavailable: return "Sendit: NDI runtime missing"
             case .idle: return "Sendit: not sharing"
             case .broadcasting: return "Sendit: sharing, nobody listening"
             case .listened: return "Sendit: sharing, being listened to"
@@ -117,7 +128,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             button.toolTip = "Sendit — sharing \(controller.ndiSourceName) · \(Self.listenerPhrase(listeners))"
         } else {
             button.attributedTitle = NSAttributedString(string: "")
-            button.toolTip = "Sendit — not sharing"
+            button.toolTip = controller.ndiRuntimeMissing
+                ? "Sendit — NDI runtime missing. Open the menu to set it up."
+                : "Sendit — not sharing"
         }
     }
 
@@ -128,6 +141,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         animationTimer = nil
 
         switch state {
+        case .unavailable:
+            let image = NSImage(systemSymbolName: Icon.unavailableSymbolName, accessibilityDescription: nil)?
+                .withSymbolConfiguration(Icon.unavailableConfiguration)
+            image?.isTemplate = true
+            statusItem.button?.image = image
         case .idle:
             setIcon(value: Icon.idleValue)
         case .broadcasting:
