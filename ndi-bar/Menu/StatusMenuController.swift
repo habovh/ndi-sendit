@@ -8,11 +8,24 @@ import Combine
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
+    /// Menubar glyph: `dot.radiowaves.up.forward` driven by its variable
+    /// value. The symbol has five visual levels (dot only, then one more arc
+    /// lit at each of 0.25 / 0.5 / 0.75 / 1.0).
     private enum Icon {
-        // SF Symbols 6 (macOS 15) renamed "mic" to "microphone". Fall back to
-        // the older names so the icon still renders on macOS 14.
-        static let idle = ["microphone.badge.xmark", "mic.badge.xmark", "mic.slash"]
-        static let streaming = ["waveform.badge.microphone", "waveform.badge.mic"]
+        static let symbolName = "dot.radiowaves.up.forward"
+        /// Not sharing (also error / permission states): dot only.
+        static let idleValue = 0.0
+        /// Source announced, nobody connected: all arcs lit.
+        static let broadcastingValue = 1.0
+        /// At least one receiver connected: loop through every level.
+        static let listenedFrames: [Double] = [0, 0.25, 0.5, 0.75, 1.0]
+        static let frameInterval: TimeInterval = 0.25
+    }
+
+    private enum IconState: Equatable {
+        case idle
+        case broadcasting
+        case listened
     }
 
     private let controller: StreamingController
@@ -21,6 +34,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private let statusItem: NSStatusItem
     private var cancellables = Set<AnyCancellable>()
+    private var iconImages: [Double: NSImage] = [:]
+    private var iconState: IconState?
+    private var animationTimer: Timer?
+    private var animationFrame = 0
 
     init(controller: StreamingController,
          updates: UpdateController,
@@ -44,6 +61,16 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButtonIcon() }
             .store(in: &cancellables)
+
+        // Honor Reduce Motion live: the listened state then holds still.
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.iconState = nil
+                self?.updateButtonIcon()
+            }
+            .store(in: &cancellables)
     }
 
     private func configureButton() {
@@ -54,16 +81,21 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func updateButtonIcon() {
         guard let button = statusItem.button else { return }
-        let streaming = controller.isStreaming
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let description = streaming ? "ndi-bar: sharing audio" : "ndi-bar: not sharing"
-        let image = (streaming ? Icon.streaming : Icon.idle)
-            .lazy
-            .compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: description) }
-            .first?
-            .withSymbolConfiguration(config)
-        image?.isTemplate = true
-        button.image = image
+
+        let state: IconState
+        switch controller.listenerCount {
+        case nil: state = .idle
+        case 0?: state = .broadcasting
+        default: state = .listened
+        }
+        applyIconState(state)
+        button.setAccessibilityLabel({
+            switch state {
+            case .idle: return "ndi-bar: not sharing"
+            case .broadcasting: return "ndi-bar: sharing, nobody listening"
+            case .listened: return "ndi-bar: sharing, being listened to"
+            }
+        }())
 
         // Listener count next to the icon whenever the source is available,
         // including 0, so "exposed" and "being listened to" read differently.
@@ -77,6 +109,55 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             button.attributedTitle = NSAttributedString(string: "")
             button.toolTip = "ndi-bar — not sharing"
         }
+    }
+
+    private func applyIconState(_ state: IconState) {
+        guard state != iconState else { return }
+        iconState = state
+        animationTimer?.invalidate()
+        animationTimer = nil
+
+        switch state {
+        case .idle:
+            setIcon(value: Icon.idleValue)
+        case .broadcasting:
+            setIcon(value: Icon.broadcastingValue)
+        case .listened:
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+                // The listener count still tells this apart from .broadcasting.
+                setIcon(value: Icon.broadcastingValue)
+                return
+            }
+            animationFrame = 0
+            setIcon(value: Icon.listenedFrames[0])
+            let timer = Timer(timeInterval: Icon.frameInterval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.animationFrame = (self.animationFrame + 1) % Icon.listenedFrames.count
+                    self.setIcon(value: Icon.listenedFrames[self.animationFrame])
+                }
+            }
+            // .common keeps the animation running while the menu is open.
+            RunLoop.main.add(timer, forMode: .common)
+            animationTimer = timer
+        }
+    }
+
+    private func setIcon(value: Double) {
+        statusItem.button?.image = iconImage(value: value)
+    }
+
+    private func iconImage(value: Double) -> NSImage? {
+        if let cached = iconImages[value] { return cached }
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        guard let image = NSImage(
+            systemSymbolName: Icon.symbolName,
+            variableValue: value,
+            accessibilityDescription: nil
+        )?.withSymbolConfiguration(config) else { return nil }
+        image.isTemplate = true
+        iconImages[value] = image
+        return image
     }
 
     private static func listenerPhrase(_ count: Int) -> String {

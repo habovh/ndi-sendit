@@ -24,12 +24,22 @@ One menubar icon. One click to start sharing.
   Quit ndi-bar                ⌘Q
 ```
 
-The menubar icon shows `waveform.badge.microphone` while sharing and
-`microphone.badge.xmark` otherwise (older `mic.*` symbol names are used on
-macOS 14). While the source is available, the number of connected NDI
-receivers appears next to the icon, including `0`, so you can tell "exposed"
-from "being listened to" at a glance. NDI reports this count; ndi-bar polls it
-once a second.
+The menubar icon is `dot.radiowaves.up.forward`, driven by its variable value:
+
+| State | Icon |
+|---|---|
+| Not sharing / error | dot only (0%) |
+| Shared, nobody connected | all waves lit (100%) |
+| Shared, at least one receiver | waves ramp 0 → 100% in a loop |
+
+With **Reduce Motion** enabled, the listened-to state holds at 100% instead
+of animating. While the source is available, the connection count appears
+next to the icon, including `0`.
+
+The count is NDI's own connection count (`NDIlib_send_get_no_connections`,
+polled once a second). It counts connections, not apps or people, and some
+receivers open more than one: NDI Video Monitor, for example, opens two, so a
+single Video Monitor window shows as `2`.
 
 ## Always-on sharing and privacy
 
