@@ -185,7 +185,27 @@ TEAM_ID=ABCDE12345 make dist
 # The checksum uses only the archive basename, so it verifies from a download
 # directory containing both files:
 (cd dist && shasum -a 256 -c sendit-v<X.Y.Z>.zip.sha256)
+
+# Upload both files as a DRAFT release v<X.Y.Z> on habovh/ndi-sendit
+# (needs the GitHub CLI: brew install gh). Then review and publish the draft
+# on GitHub.
+make publish
 ```
+
+### How updates reach users
+
+Sendit checks `https://api.github.com/repos/habovh/ndi-sendit/releases/latest`
+once a day (toggle in Settings → Updates) and from **Check for Updates…**.
+Drafts and prereleases are ignored, so a release only goes out when you
+publish it. An update installs only if all of these hold:
+
+- the release tag (`v<X.Y.Z>`) is newer than the running version
+- the asset is named `sendit-v<X.Y.Z>.zip`, and matches
+  `sendit-v<X.Y.Z>.zip.sha256` when present
+- the app passes `codesign --verify --deep --strict`, has the same bundle
+  identifier, and its version equals the tag
+- it is signed by the same Developer ID team as the running app (a local
+  ad-hoc build accepts any Developer ID team)
 
 `make sign` stops after a clean universal Developer-ID build and strict
 signature verification. `make dist` additionally checks the notary keychain

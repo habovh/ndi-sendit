@@ -19,6 +19,8 @@ INSTALL_DIR   ?= $(HOME)/Applications
 #   TEAM_ID=ABCDE12345 NOTARY_PROFILE=SENDIT_NOTARY make dist
 TEAM_ID             ?=
 NOTARY_PROFILE      ?= SENDIT_NOTARY
+# GitHub repository the in-app updater reads (UpdateController.repository).
+RELEASE_REPO        ?= habovh/ndi-sendit
 SIGN_IDENTITY       ?= Developer ID Application
 DIST_DIR            := dist
 RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData
@@ -44,7 +46,7 @@ CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
 
-.PHONY: help gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist _release-path-gate
+.PHONY: help gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist publish _release-path-gate
 
 help:
 	@echo "make gen                - generate $(PROJECT) from project.yml"
@@ -64,6 +66,7 @@ help:
 	@echo "  TEAM_ID=ABCDE12345 make notary-login - store notary credentials once"
 	@echo "  TEAM_ID=ABCDE12345 make sign         - clean Developer-ID build + verify"
 	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum"
+	@echo "  make publish                         - upload dist/ as a DRAFT GitHub release on $(RELEASE_REPO)"
 	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
 
 gen:
@@ -371,3 +374,18 @@ dist: sign
 	(cd "$(DIST_DIR)" && shasum -a 256 "$(ZIP_NAME)" > "$(CHECKSUM_NAME)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
 	echo "Release artifact: $(ZIP_PATH)"; \
 	echo "Checksum:        $(CHECKSUM_PATH)"
+
+# Uploads the artifacts produced by `make dist` as a DRAFT release tagged
+# v$(VERSION). The in-app updater reads releases/latest, which ignores drafts
+# and prereleases, so nothing reaches users until the draft is published by
+# hand on GitHub. Asset names must stay sendit-v<X.Y.Z>.zip (+ .sha256).
+publish:
+	@$(FAIL_FAST); \
+	command -v gh >/dev/null 2>&1 || { echo 'error: GitHub CLI missing — install it with brew install gh' >&2; exit 1; }; \
+	[[ -f "$(ZIP_PATH)" && -f "$(CHECKSUM_PATH)" ]] || { echo 'error: $(ZIP_PATH) and $(CHECKSUM_PATH) not found; run TEAM_ID=... make dist first' >&2; exit 1; }; \
+	(cd "$(DIST_DIR)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
+	BUNDLED_VERSION=$$(unzip -p "$(ZIP_PATH)" "$(SCHEME).app/Contents/Info.plist" | plutil -extract CFBundleShortVersionString raw -o - -); \
+	[[ "$$BUNDLED_VERSION" == "$(VERSION)" ]] || { echo "error: archive contains version $$BUNDLED_VERSION, project.yml says $(VERSION)" >&2; exit 1; }; \
+	gh release create "v$(VERSION)" "$(ZIP_PATH)" "$(CHECKSUM_PATH)" \
+		--repo "$(RELEASE_REPO)" --title "Sendit $(VERSION)" --generate-notes --draft; \
+	echo "Draft release v$(VERSION) created on $(RELEASE_REPO). Review and publish it on GitHub."
