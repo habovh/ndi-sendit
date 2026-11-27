@@ -33,10 +33,33 @@ No cables to run, no virtual audio drivers, no extra apps to configure.
 
 - **Streamers and video producers** who want a Mac's microphone in OBS, vMix
   or Wirecast running on another machine.
+- **Multi-computer streaming setups** where one microphone has to be both the
+  stream mic and the in-game voice chat mic. Plug it into the Mac running
+  Sendit, and pick it up on the other computers: as an NDI source in OBS on
+  the streaming machine, and as a regular audio input on the gaming machine
+  through NDI Tools' NDI Virtual Input.
 - **Studios and venues** that need a talkback or room mic on the NDI network,
   with no extra hardware.
 - **Anyone with a good mic on one Mac** who wants to use it from other
   devices on the same network.
+
+## Is Sendit the right tool?
+
+Sendit is deliberately small: one audio input, shared over NDI, from a menu
+bar app you set up once and forget. It has no mixer, no routing and no
+video, and it stays out of the way until someone listens. If you need more
+than that, these projects may suit you better:
+
+- **[ndi-bar](https://github.com/R44VC0RP/ndi-bar)** by Ryan Vogel, the
+  project Sendit started from. A macOS menu bar NDI sender for **displays**,
+  with system audio, microphone and a camera source. Pick it if you also want
+  to share your screen or video over NDI.
+- **[micbridge](https://github.com/dieterpl/micbridge)** by dieterpl. Sends a
+  microphone from one computer to another, where it shows up as a regular
+  microphone input (through a virtual audio cable on Windows). It runs on
+  macOS, Windows and Linux, doesn't use NDI, has level meters, gain and a
+  command-line tool, and works across networks such as Tailscale. Pick it if
+  the receiving computer isn't an NDI receiver.
 
 ## Install
 
@@ -156,7 +179,9 @@ install it from NDI.
 
 Sendit is made by Jordan Becker. It started as a fork of
 [ndi-bar](https://github.com/R44VC0RP/ndi-bar) by Ryan Vogel, a menu bar NDI
-screen sender, and was reworked into an audio-only app.
+screen sender, and was reworked into an audio-only app. Thanks also to
+[micbridge](https://github.com/dieterpl/micbridge) by dieterpl, which tackles
+the same "use this mic from another computer" problem without NDI.
 
 ## License
 
