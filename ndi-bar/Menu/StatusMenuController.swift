@@ -132,6 +132,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(makeShareItem())
+        if let status = captureStatusText {
+            let item = NSMenuItem(title: status, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            item.indentationLevel = 1
+            menu.addItem(item)
+        }
         menu.addItem(.separator())
 
         addAudioSourceSection(to: menu)
@@ -174,6 +180,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         return item
     }
 
+    /// Tells the user whether the input device is actually open.
+    private var captureStatusText: String? {
+        guard controller.isStreaming else { return nil }
+        if let name = controller.capturingDeviceName {
+            return "Input open: \(name)"
+        }
+        if controller.isCapturing {
+            return "Input open"
+        }
+        return "Standby: input opens when someone listens"
+    }
+
     private func addAudioSourceSection(to menu: NSMenu) {
         let header = NSMenuItem(title: "Audio Source", action: nil, keyEquivalent: "")
         header.isEnabled = false
@@ -214,11 +232,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         item.target = self
         item.representedObject = id
         item.state = controller.selectedAudioSourceID == id ? .on : .off
-        if controller.isStreaming,
-           id != AudioSource.systemDefaultID,
+        if id != AudioSource.systemDefaultID,
            id != controller.selectedAudioSourceID,
-           controller.activeAudioSourceID == id {
-            // System Default resolved to this device for the running source.
+           controller.capturingDeviceID == id {
+            // System Default resolved to this device for the open input.
             item.state = .mixed
         }
         return item

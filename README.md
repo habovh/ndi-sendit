@@ -2,8 +2,8 @@
 
 Native macOS menubar app that shares any audio input on your Mac (a
 microphone, an audio interface, a virtual device) as an audio-only NDI® source
-on the LAN, so any other NDI-capable device on your network can listen to it. No OBS, no Loopback, no BlackHole, no virtual audio
-device.
+on the LAN, so any other NDI-capable device on your network can listen to it.
+No OBS and no virtual audio driver required.
 
 One menubar icon. One click to start sharing.
 
@@ -11,6 +11,7 @@ One menubar icon. One click to start sharing.
 🎙 2
 ─────
   ✓ Share Audio Source  ·  2 listeners
+      Input open: Elgato Wave:3
 ─────
   Audio Source
     System Default
@@ -30,14 +31,33 @@ receivers appears next to the icon, including `0`, so you can tell "exposed"
 from "being listened to" at a glance. NDI reports this count; ndi-bar polls it
 once a second.
 
-Turn on **Settings → General → Open at login** to start ndi-bar with your
-session. It registers through `SMAppService`, so the setting also appears in
-System Settings → General → Login Items.
+## Always-on sharing and privacy
+
+For a "set and forget" setup, turn on **Settings → General**:
+
+- **Open at login**: registers through `SMAppService`, so it also appears in
+  System Settings → General → Login Items.
+- **Start sharing when ndi-bar opens**: announces the source right after
+  launch.
+
+**Settings → Audio source → Open input only while someone is listening** is
+on by default. The NDI source stays visible on the network the whole time,
+but ndi-bar opens the audio device only while at least one receiver is
+connected, and closes it 3 seconds after the last one disconnects. macOS's
+orange microphone indicator, and the input itself, are only active while
+someone is actually listening. The menu shows **Standby** or **Input open**
+under **Share Audio Source**. The trade-off: the first moment of audio after
+a receiver connects can be lost while the device opens. Turn the option off
+to keep the input open whenever the source is shared.
+
+Any NDI client that connects counts as a listener, including monitoring
+tools that briefly connect to preview a source.
 
 ## Permissions
 
 ndi-bar only asks for **Microphone** access (macOS's name for any audio
-input), the first time you start sharing. It does not use Screen Recording, Camera, or any other privacy
+input), the first time you start sharing. The prompt never comes from a
+receiver connecting. It does not use Screen Recording, Camera, or any other privacy
 permission. The hardened-runtime entitlements are limited to
 `com.apple.security.device.audio-input` plus
 `com.apple.security.cs.disable-library-validation` (needed to `dlopen` the

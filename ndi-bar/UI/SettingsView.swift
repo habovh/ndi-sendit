@@ -22,6 +22,9 @@ struct SettingsView: View {
                 ))
                 .help("Starts ndi-bar in the menu bar when you log in.")
 
+                Toggle("Start sharing when ndi-bar opens", isOn: $controller.startsSharingOnLaunch)
+                    .help("Announces the NDI source right after launch, so the audio is available without opening the menu.")
+
                 if launchAtLogin.requiresApproval {
                     HStack(spacing: 8) {
                         Text("Allow ndi-bar in Login Items to finish enabling this.")
@@ -65,6 +68,14 @@ struct SettingsView: View {
                     set: { _ in controller.toggleStreaming() }
                 ))
                 .disabled(!controller.ndiReady || controller.microphonePermissionDenied)
+
+                Toggle("Open input only while someone is listening", isOn: $controller.capturesOnDemand)
+                    .help("The NDI source stays visible on the network, but the audio device is opened only while at least one receiver is connected, and closed a few seconds after the last one leaves.")
+                Text(controller.capturesOnDemand
+                     ? "macOS's microphone indicator appears only while someone is listening. The first second of audio may be lost while the input opens."
+                     : "The input stays open the whole time the source is shared, so audio is ready the instant a receiver connects.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
 
                 if controller.selectedAudioSourceUnavailable {
                     Text("The selected audio source is not connected. Choose another input or System Default.")

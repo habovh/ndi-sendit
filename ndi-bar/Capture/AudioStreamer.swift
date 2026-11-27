@@ -1,9 +1,16 @@
 // AudioStreamer.swift
-// Owns one AVCaptureSession + one audio-only NDISender for the selected
-// audio source (any Core Audio input: microphone, interface, virtual device).
+// Owns one audio-only NDISender and, while needed, one AVCaptureSession for
+// the selected audio source (any Core Audio input: microphone, interface,
+// virtual device).
 //
 // Pipeline:
 //   AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32) ─► NDISender.sendAudio
+//
+// On-demand capture: the NDI source is announced as soon as `start()`
+// returns, but the input device is only opened while at least one NDI
+// receiver is connected, and closed again `idleCaptureGracePeriod` after the
+// last one leaves. macOS's microphone-in-use indicator therefore only shows
+// while someone is actually listening.
 //
 // Delivery fires on a dedicated serial queue so we never touch the main actor
 // on the hot path. Lifecycle mutation is main-actor isolated; the blocking
@@ -16,7 +23,7 @@ import Foundation
 import CoreMedia
 
 struct AudioSource: Identifiable, Equatable {
-    static let systemDefaultID = "__ndi_bar_system_default_microphone__"
+    static let systemDefaultID = "__ndi_bar_system_default_audio_source__"
 
     let id: String
     let name: String
@@ -24,8 +31,11 @@ struct AudioSource: Identifiable, Equatable {
 
 /// Capture settings for the audio source.
 struct AudioStreamSettings: Equatable, Sendable {
-    /// `AVCaptureDevice.uniqueID` of the audio input to capture.
-    var deviceID: String
+    /// `AVCaptureDevice.uniqueID` of the audio input to capture, or `nil` for
+    /// the system default input (resolved each time capture starts).
+    var deviceID: String?
+    /// Open the input only while at least one NDI receiver is connected.
+    var capturesOnDemand: Bool
 }
 
 enum AudioStreamerError: Error, LocalizedError {
@@ -49,9 +59,19 @@ enum AudioStreamerError: Error, LocalizedError {
 // immutable or published before delivery starts, and teardown drains the
 // delivery queue before releasing resources.
 final class AudioStreamer: NSObject, @unchecked Sendable {
+    /// How long the input stays open after the last receiver disconnects.
+    /// Absorbs receivers that briefly drop and reconnect.
+    static let idleCaptureGracePeriod: Duration = .seconds(3)
 
     let settings: AudioStreamSettings
     let ndiSourceName: String
+
+    /// Main actor. Called whenever the number of connected receivers changes.
+    /// Set before `start()`.
+    var onConnectionCountChange: (@MainActor (Int) -> Void)?
+    /// Main actor. Called with the opened device's uniqueID when capture
+    /// starts, and `nil` when it stops. Set before `start()`.
+    var onCaptureDeviceChange: (@MainActor (String?) -> Void)?
 
     private let sessionQueue = DispatchQueue(
         label: "com.ryanvogel.ndi-bar.audio-session",
@@ -62,17 +82,21 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         qos: .userInitiated
     )
 
-    // Main-actor lifecycle-confined. Publication happens before the session
+    // Main-actor lifecycle-confined. Publication happens before any session
     // starts delivering; clearing happens only after capture stops and the
     // callback queue drains. Callbacks therefore read this without hot-path
     // locking.
     private var sender: NDISender?
-    private var session: AVCaptureSession?
-    private var runtimeErrorObserver: NSObjectProtocol?
     private var connectionTimer: DispatchSourceTimer?
     private let connectionCountLock = NSLock()
     private var cachedConnectionCount: Int32 = 0
-    private let lifecycleLock = NSLock()
+
+    // Main-actor capture state.
+    private var session: AVCaptureSession?
+    private var runtimeErrorObserver: NSObjectProtocol?
+    private var desiredCapture = false
+    private var captureTask: Task<Void, Never>?
+    private var idleStopTask: Task<Void, Never>?
     private var isStopping = false
 
     // Written on audioQueue; read at stop after the queue drains.
@@ -84,10 +108,6 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         connectionCountLock.withLock { cachedConnectionCount }
     }
 
-    /// Called on the polling queue whenever the number of connected NDI
-    /// receivers changes. Set before `start()`; never mutated afterwards.
-    var onConnectionCountChange: (@Sendable (Int32) -> Void)?
-
     init(settings: AudioStreamSettings, ndiSourceName: String) {
         self.settings = settings
         self.ndiSourceName = ndiSourceName
@@ -95,47 +115,148 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
 
     // MARK: Lifecycle
 
+    /// Announces the NDI source. In always-on mode this also opens the input
+    /// and throws if that fails; in on-demand mode the input opens later.
     @MainActor
     func start() async throws {
-        guard session == nil else { return }
-
-        lifecycleLock.withLock { isStopping = false }
+        guard sender == nil else { return }
+        isStopping = false
 
         guard let newSender = await NDISender.create(name: ndiSourceName) else {
             throw AudioStreamerError.senderCreationFailed
         }
-        // No capture callback can run yet. Starting the session below
+        // No capture callback can run yet. Starting a session later
         // publishes the fully initialized sender to the delivery queue.
         sender = newSender
 
-        do {
-            let builtSession = try await buildSession()
-            session = builtSession
-            observeRuntimeErrors(of: builtSession)
-            await startRunning(builtSession)
-            startConnectionPolling()
-            NSLog("[ndi-bar] started '\(ndiSourceName)' device=\(settings.deviceID)")
-        } catch {
-            await teardownSession()
-            await destroyPublishedSender()
-            throw error
+        if !settings.capturesOnDemand {
+            do {
+                desiredCapture = true
+                try await startCapture()
+            } catch {
+                desiredCapture = false
+                await stopCapture()
+                await destroyPublishedSender()
+                throw error
+            }
         }
+        startConnectionPolling()
+        NSLog("[ndi-bar] announced '\(ndiSourceName)' device=\(settings.deviceID ?? "system default") onDemand=\(settings.capturesOnDemand)")
     }
 
     @MainActor
     func stop() async {
-        lifecycleLock.withLock { isStopping = true }
+        isStopping = true
         connectionTimer?.cancel()
         connectionTimer = nil
-        await teardownSession()
+        idleStopTask?.cancel()
+        idleStopTask = nil
+        desiredCapture = false
+
+        // Let an in-flight capture start/stop settle; the reconcile loop sees
+        // the stop request and closes any session it just opened.
+        while let task = captureTask {
+            await task.value
+        }
+        await stopCapture()
+        // The polling timer also runs on audioQueue.
+        await drain(audioQueue)
         setCachedConnectionCount(0)
         await destroyPublishedSender()
         NSLog("[ndi-bar] stopped '\(ndiSourceName)' audio=\(audioSubmissions) dropped=\(droppedBuffers)")
     }
 
+    // MARK: On-demand capture
+
+    @MainActor
+    private func handleConnectionCount(_ count: Int) {
+        guard !isStopping else { return }
+        onConnectionCountChange?(count)
+        guard settings.capturesOnDemand else { return }
+
+        if count > 0 {
+            idleStopTask?.cancel()
+            idleStopTask = nil
+            setDesiredCapture(true)
+        } else if desiredCapture, idleStopTask == nil {
+            idleStopTask = Task { @MainActor [weak self] in
+                do {
+                    try await Task.sleep(for: Self.idleCaptureGracePeriod)
+                } catch {
+                    return
+                }
+                guard let self else { return }
+                self.idleStopTask = nil
+                self.setDesiredCapture(false)
+            }
+        }
+    }
+
+    @MainActor
+    private func setDesiredCapture(_ desired: Bool) {
+        desiredCapture = desired
+        guard captureTask == nil else { return }
+        captureTask = Task { @MainActor [weak self] in
+            await self?.reconcileCapture()
+            self?.captureTask = nil
+        }
+    }
+
+    @MainActor
+    private func reconcileCapture() async {
+        while true {
+            let wantsCapture = desiredCapture && !isStopping
+            if wantsCapture, session == nil {
+                do {
+                    try await startCapture()
+                } catch {
+                    NSLog("[ndi-bar] on-demand capture failed: \(error)")
+                    desiredCapture = false
+                    await stopCapture()
+                    reportFailure(error)
+                    return
+                }
+                continue
+            }
+            if !wantsCapture, session != nil {
+                await stopCapture()
+                continue
+            }
+            return
+        }
+    }
+
+    @MainActor
+    private func startCapture() async throws {
+        let (builtSession, deviceID) = try await buildSession()
+        session = builtSession
+        observeRuntimeErrors(of: builtSession)
+        await startRunning(builtSession)
+        NSLog("[ndi-bar] '\(ndiSourceName)' capturing device=\(deviceID)")
+        onCaptureDeviceChange?(deviceID)
+    }
+
+    @MainActor
+    private func stopCapture() async {
+        guard session != nil else { return }
+        await teardownSession()
+        NSLog("[ndi-bar] '\(ndiSourceName)' input closed")
+        onCaptureDeviceChange?(nil)
+    }
+
+    @MainActor
+    private func reportFailure(_ error: Error) {
+        guard !isStopping else { return }
+        NotificationCenter.default.post(
+            name: .audioStreamFailed,
+            object: self,
+            userInfo: ["error": error]
+        )
+    }
+
     // MARK: Session construction
 
-    private func buildSession() async throws -> AVCaptureSession {
+    private func buildSession() async throws -> (AVCaptureSession, String) {
         try await withCheckedThrowingContinuation { continuation in
             sessionQueue.async { [self] in
                 do {
@@ -147,9 +268,16 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Runs on sessionQueue.
-    private func makeConfiguredSession() throws -> AVCaptureSession {
-        guard let device = AVCaptureDevice(uniqueID: settings.deviceID) else {
+    /// Runs on sessionQueue. Resolves the device at capture time so System
+    /// Default follows whatever the default input currently is.
+    private func makeConfiguredSession() throws -> (AVCaptureSession, String) {
+        let resolved: AVCaptureDevice?
+        if let deviceID = settings.deviceID {
+            resolved = AVCaptureDevice(uniqueID: deviceID)
+        } else {
+            resolved = AVCaptureDevice.default(for: .audio)
+        }
+        guard let device = resolved else {
             throw AudioStreamerError.sourceUnavailable
         }
 
@@ -185,7 +313,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         session.addOutput(output)
 
         session.commitConfiguration()
-        return session
+        return (session, device.uniqueID)
     }
 
     private func startRunning(_ session: AVCaptureSession) async {
@@ -212,29 +340,24 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
             }
         }
         // stopRunning prevents new samples; this barrier waits for already
-        // enqueued callbacks before the sender they reference is destroyed.
+        // enqueued callbacks before the session is released.
         await drain(audioQueue)
         session = nil
     }
 
+    @MainActor
     private func observeRuntimeErrors(of session: AVCaptureSession) {
         runtimeErrorObserver = NotificationCenter.default.addObserver(
             forName: AVCaptureSession.runtimeErrorNotification,
             object: session,
             queue: .main
         ) { [weak self] note in
-            guard let self else { return }
-            let stopping = self.lifecycleLock.withLock { self.isStopping }
-            guard !stopping else { return }
             let error = note.userInfo?[AVCaptureSessionErrorKey] as? Error
-            NSLog("[ndi-bar] audio session runtime error: \(error?.localizedDescription ?? "unknown")")
-            var userInfo: [AnyHashable: Any] = [:]
-            if let error { userInfo["error"] = error }
-            NotificationCenter.default.post(
-                name: .audioStreamFailed,
-                object: self,
-                userInfo: userInfo
-            )
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                NSLog("[ndi-bar] audio session runtime error: \(error?.localizedDescription ?? "unknown")")
+                self.reportFailure(error ?? AudioStreamerError.configurationFailed("the capture session stopped unexpectedly"))
+            }
         }
     }
 
@@ -250,7 +373,13 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
                 defer { self.cachedConnectionCount = count }
                 return self.cachedConnectionCount != count
             }
-            if changed { self.onConnectionCountChange?(count) }
+            guard changed else { return }
+            // DispatchQueue.main keeps FIFO order across polls.
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.handleConnectionCount(Int(max(0, count)))
+                }
+            }
         }
         connectionTimer = timer
         timer.resume()
@@ -265,8 +394,9 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
     @MainActor
     private func destroyPublishedSender() async {
         guard let sender else { return }
-        // The callback queue has already drained, so clearing cannot race a
-        // read and this strong local keeps the sender alive until destruction.
+        // Capture is stopped and the callback queue has drained, so clearing
+        // cannot race a read and this strong local keeps the sender alive
+        // until destruction.
         self.sender = nil
         await sender.destroy()
     }

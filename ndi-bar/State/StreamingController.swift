@@ -15,16 +15,9 @@ final class StreamingController: ObservableObject {
 
     private enum Keys {
         static let sourcePrefix = "sourcePrefix"
-        static let selectedAudioSourceID = "selectedMicrophoneDeviceID"
-
-        /// Pre-audio-only keys. Read once for migration, then removed.
-        static let legacyCameraMicrophoneDeviceID = "cameraMicrophoneDeviceID"
-        static let obsolete = [
-            "fps", "resolutionCap", "limitTo1080p",
-            "customResolutionWidth", "customResolutionHeight",
-            "showsCursor", "captureAudio", "captureMicrophone",
-            "selectedCameraDeviceID", "cameraMicrophoneDeviceID",
-        ]
+        static let selectedAudioSourceID = "selectedAudioSourceID"
+        static let capturesOnDemand = "capturesOnDemand"
+        static let startsSharingOnLaunch = "startsSharingOnLaunch"
     }
 
     @Published var sourcePrefix: String {
@@ -43,6 +36,20 @@ final class StreamingController: ObservableObject {
             scheduleActiveStreamRestart()
         }
     }
+    /// Keep the NDI source announced but open the input only while at least
+    /// one receiver is connected.
+    @Published var capturesOnDemand: Bool {
+        didSet {
+            UserDefaults.standard.set(capturesOnDemand, forKey: Keys.capturesOnDemand)
+            scheduleActiveStreamRestart()
+        }
+    }
+    /// Start sharing as soon as the app finishes launching.
+    @Published var startsSharingOnLaunch: Bool {
+        didSet {
+            UserDefaults.standard.set(startsSharingOnLaunch, forKey: Keys.startsSharingOnLaunch)
+        }
+    }
 
     // MARK: Observable state
 
@@ -51,8 +58,12 @@ final class StreamingController: ObservableObject {
         didSet {
             guard isStreaming != oldValue else { return }
             listenerCount = isStreaming ? max(0, Int(streamer?.connectionCount ?? 0)) : nil
+            if !isStreaming { capturingDeviceID = nil }
         }
     }
+    /// uniqueID of the input currently open, or `nil` while the device is
+    /// closed (not sharing, or sharing on demand with nobody listening).
+    @Published private(set) var capturingDeviceID: String?
     /// Number of NDI receivers connected to the source, updated live.
     /// `nil` while the source isn't being shared.
     @Published private(set) var listenerCount: Int?
@@ -76,10 +87,13 @@ final class StreamingController: ObservableObject {
             !audioSources.contains { $0.id == selectedAudioSourceID }
     }
 
-    /// uniqueID of the input the running source actually captures
-    /// (System Default is resolved to a concrete device at start).
-    var activeAudioSourceID: String? {
-        streamer?.settings.deviceID
+    var isCapturing: Bool { capturingDeviceID != nil }
+
+    /// Display name of the input currently open.
+    var capturingDeviceName: String? {
+        guard let capturingDeviceID else { return nil }
+        return audioSources.first(where: { $0.id == capturingDeviceID })?.name
+            ?? AVCaptureDevice(uniqueID: capturingDeviceID)?.localizedName
     }
 
     /// Name the source is (or will be) announced under on the network.
@@ -104,18 +118,9 @@ final class StreamingController: ObservableObject {
     init() {
         let d = UserDefaults.standard
         self.sourcePrefix = (d.string(forKey: Keys.sourcePrefix)?.nilIfEmpty) ?? Host.defaultSourcePrefix()
-
-        // Migration: earlier builds kept a separate microphone choice for the
-        // camera source. Adopt it when no audio source was ever chosen.
-        let storedSource = d.string(forKey: Keys.selectedAudioSourceID)
-            ?? d.string(forKey: Keys.legacyCameraMicrophoneDeviceID)
-        self.selectedAudioSourceID = storedSource ?? AudioSource.systemDefaultID
-        if let storedSource {
-            d.set(storedSource, forKey: Keys.selectedAudioSourceID)
-        }
-        for key in Keys.obsolete {
-            d.removeObject(forKey: key)
-        }
+        self.selectedAudioSourceID = d.string(forKey: Keys.selectedAudioSourceID) ?? AudioSource.systemDefaultID
+        self.capturesOnDemand = d.object(forKey: Keys.capturesOnDemand) as? Bool ?? true
+        self.startsSharingOnLaunch = d.bool(forKey: Keys.startsSharingOnLaunch)
 
         NotificationCenter.default.addObserver(
             forName: .audioStreamFailed,
@@ -163,6 +168,10 @@ final class StreamingController: ObservableObject {
         }
         refreshPermissionState()
         refreshAudioSources()
+
+        if startsSharingOnLaunch, ndiReady, !microphonePermissionDenied {
+            await start()
+        }
     }
 
     /// Re-query TCC. Call when the menu opens or the app becomes active,
@@ -282,19 +291,16 @@ final class StreamingController: ObservableObject {
             // Main-actor awaits are reentrant. Stop All or a user toggle may
             // have withdrawn this request while permission UI was pending.
             guard acceptsNewStreams, desiredActive else { return }
-            guard let settings = currentStreamSettings else {
-                desiredActive = false
-                lastError = "No audio source available. Connect an audio input and try again."
-                return
-            }
 
-            let newStreamer = AudioStreamer(settings: settings, ndiSourceName: ndiSourceName)
+            let newStreamer = AudioStreamer(settings: currentStreamSettings, ndiSourceName: ndiSourceName)
             newStreamer.onConnectionCountChange = { [weak self, weak newStreamer] count in
-                Task { @MainActor in
-                    guard let self, let newStreamer,
-                          self.streamer === newStreamer, self.isStreaming else { return }
-                    self.listenerCount = Int(max(0, count))
-                }
+                guard let self, let newStreamer,
+                      self.streamer === newStreamer, self.isStreaming else { return }
+                self.listenerCount = count
+            }
+            newStreamer.onCaptureDeviceChange = { [weak self, weak newStreamer] deviceID in
+                guard let self, let newStreamer, self.streamer === newStreamer else { return }
+                self.capturingDeviceID = deviceID
             }
             streamer = newStreamer
             do {
@@ -315,15 +321,11 @@ final class StreamingController: ObservableObject {
         }
     }
 
-    private var currentStreamSettings: AudioStreamSettings? {
-        if selectedAudioSourceID == AudioSource.systemDefaultID {
-            guard let device = AVCaptureDevice.default(for: .audio) else { return nil }
-            return AudioStreamSettings(deviceID: device.uniqueID)
-        }
-        guard audioSources.contains(where: { $0.id == selectedAudioSourceID }) else {
-            return nil
-        }
-        return AudioStreamSettings(deviceID: selectedAudioSourceID)
+    private var currentStreamSettings: AudioStreamSettings {
+        AudioStreamSettings(
+            deviceID: selectedAudioSourceID == AudioSource.systemDefaultID ? nil : selectedAudioSourceID,
+            capturesOnDemand: capturesOnDemand
+        )
     }
 
     private func scheduleActiveStreamRestart() {
@@ -337,8 +339,7 @@ final class StreamingController: ObservableObject {
             }
             guard let self else { return }
             if self.desiredActive, let streamer = self.streamer {
-                if let settings = self.currentStreamSettings,
-                   streamer.settings != settings
+                if streamer.settings != self.currentStreamSettings
                     || streamer.ndiSourceName != self.ndiSourceName {
                     self.pendingRestart = true
                 }
@@ -349,12 +350,6 @@ final class StreamingController: ObservableObject {
     }
 
     // MARK: Permissions
-
-    func requestMicrophonePermission() async {
-        _ = await AVCaptureDevice.requestAudioAccess()
-        refreshPermissionState()
-        refreshAudioSources()
-    }
 
     /// Deep-links to System Settings → Privacy & Security → Microphone.
     func openMicrophoneSettings() {
