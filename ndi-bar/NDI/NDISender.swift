@@ -70,6 +70,17 @@ final class NDISender: @unchecked Sendable {
         }
     }
 
+    /// Replaces the XML elements sent to receivers when they connect, and
+    /// pushes them to receivers that are already connected. Call it from the
+    /// queue that sends audio so it never overlaps destruction.
+    func publishMetadata(_ elements: [String]) {
+        lib.clearConnectionMetadata(handle)
+        for xml in elements {
+            lib.addConnectionMetadata(handle, xml: xml)
+            lib.sendMetadata(handle, xml: xml)
+        }
+    }
+
     /// Returns how many NDI receivers are currently subscribed.
     var connectionCount: Int32 {
         lib.connectionCount(handle, timeoutMs: 0)

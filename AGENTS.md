@@ -94,13 +94,23 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   `AVCaptureAudioDataOutput.audioSettings` requests planar Float32 so every
   device format reaches NDI. At most one audio source runs at a time.
 - On-demand capture (`capturesOnDemand`, default on): `start()` only
-  announces the NDI sender. The 1 s connection poll (on `audioQueue`) hops to
+  announces the NDI sender. The 250 ms connection poll (on `audioQueue`) hops to
   the main actor on change; ≥1 receiver opens the AVCaptureSession, 0
   receivers closes it after `idleCaptureGracePeriod` (3 s). Session
   open/close is serialized by a main-actor reconcile loop (`captureTask`);
   `stop()` awaits it before tearing down. System Default is resolved each
   time capture opens. A capture failure posts `.audioStreamFailed`, which
   stops sharing and surfaces the error.
+- Input / capture-mode changes go through `AudioStreamer.apply(_:)`: the
+  sender stays up and the reconcile loop swaps the session (it compares
+  `sessionRequestedDeviceID` with `settings.deviceID`). Only a source-name
+  change recreates the sender — NDI cannot rename a sender, and receivers
+  track sources by name, so never put the device name in the source name.
+- Metadata: `publishMetadata()` sends `<ndi_product>` + `<ndi_bar_audio_source
+  name=…>` as connection metadata and as a metadata frame, on start, on input
+  switch and when capture opens. It runs on `audioQueue` (serialized with
+  audio sends, drained before sender destruction). Metadata symbols are
+  resolved with `try?` so an old runtime without them still streams.
 - Audio-only by design: no ScreenCaptureKit, no camera, no video frames.
   Do not reintroduce them — they bring back Screen Recording / Camera TCC
   prompts and entitlements.

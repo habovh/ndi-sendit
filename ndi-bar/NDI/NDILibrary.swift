@@ -55,6 +55,9 @@ final class NDILibrary: @unchecked Sendable {
     fileprivate var _sendDestroy: NDIlib_send_destroy_func?
     fileprivate var _sendAudioV3: NDIlib_send_send_audio_v3_func?
     fileprivate var _sendGetNoConnections: NDIlib_send_get_no_connections_func?
+    fileprivate var _sendMetadata: NDIlib_send_send_metadata_func?
+    fileprivate var _sendAddConnectionMetadata: NDIlib_send_add_connection_metadata_func?
+    fileprivate var _sendClearConnectionMetadata: NDIlib_send_clear_connection_metadata_func?
 
     // MARK: Path discovery
 
@@ -143,6 +146,10 @@ final class NDILibrary: @unchecked Sendable {
         _sendDestroy          = try sym("NDIlib_send_destroy",             as: NDIlib_send_destroy_func.self)
         _sendAudioV3          = try sym("NDIlib_send_send_audio_v3",       as: NDIlib_send_send_audio_v3_func.self)
         _sendGetNoConnections = try sym("NDIlib_send_get_no_connections",  as: NDIlib_send_get_no_connections_func.self)
+        // Metadata is informational; a runtime without it still streams.
+        _sendMetadata                = try? sym("NDIlib_send_send_metadata",              as: NDIlib_send_send_metadata_func.self)
+        _sendAddConnectionMetadata   = try? sym("NDIlib_send_add_connection_metadata",    as: NDIlib_send_add_connection_metadata_func.self)
+        _sendClearConnectionMetadata = try? sym("NDIlib_send_clear_connection_metadata",  as: NDIlib_send_clear_connection_metadata_func.self)
     }
 
     private func clearSymbols() {
@@ -154,6 +161,9 @@ final class NDILibrary: @unchecked Sendable {
         _sendDestroy = nil
         _sendAudioV3 = nil
         _sendGetNoConnections = nil
+        _sendMetadata = nil
+        _sendAddConnectionMetadata = nil
+        _sendClearConnectionMetadata = nil
     }
 }
 
@@ -179,6 +189,30 @@ extension NDILibrary {
     func sendAudio(_ sender: OpaquePointer, frame: inout NDIlib_audio_frame_v3_t) {
         guard let fn = _sendAudioV3 else { return }
         withUnsafePointer(to: &frame) { fn(sender, UnsafeRawPointer($0)) }
+    }
+
+    /// Sends one XML metadata frame to every currently connected receiver.
+    func sendMetadata(_ sender: OpaquePointer, xml: String) {
+        guard let fn = _sendMetadata else { return }
+        withMetadataFrame(xml) { fn(sender, $0) }
+    }
+
+    /// Adds an XML element every receiver gets when it connects.
+    func addConnectionMetadata(_ sender: OpaquePointer, xml: String) {
+        guard let fn = _sendAddConnectionMetadata else { return }
+        withMetadataFrame(xml) { fn(sender, $0) }
+    }
+
+    func clearConnectionMetadata(_ sender: OpaquePointer) {
+        _sendClearConnectionMetadata?(sender)
+    }
+
+    /// The SDK copies the frame during the call, so a scoped C string is enough.
+    private func withMetadataFrame(_ xml: String, _ body: (UnsafeRawPointer) -> Void) {
+        guard let data = strdup(xml) else { return }
+        defer { free(data) }
+        var frame = NDIlib_metadata_frame_t(data: data)
+        withUnsafePointer(to: &frame) { body(UnsafeRawPointer($0)) }
     }
 
     /// Number of currently connected receivers. Pass `timeoutMs: 0` to poll.

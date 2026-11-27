@@ -339,11 +339,16 @@ final class StreamingController: ObservableObject {
             }
             guard let self else { return }
             if self.desiredActive, let streamer = self.streamer {
-                if streamer.settings != self.currentStreamSettings
-                    || streamer.ndiSourceName != self.ndiSourceName {
+                if streamer.ndiSourceName != self.ndiSourceName {
+                    // A new name needs a new NDI sender; receivers must
+                    // reselect the source.
                     self.pendingRestart = true
+                    self.ensureLifecycleTask()
+                } else {
+                    // Input / capture-mode changes swap the capture session
+                    // behind the existing sender; receivers stay connected.
+                    streamer.apply(self.currentStreamSettings)
                 }
-                self.ensureLifecycleTask()
             }
             self.restartDebounceTask = nil
         }

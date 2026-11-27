@@ -85,6 +85,20 @@ struct NDIlib_audio_frame_v3_t {
     }
 }
 
+/// Mirrors `NDIlib_metadata_frame_t`. `length` 0 means "NUL-terminated";
+/// Swift's natural layout (Int32, 4 bytes padding, Int64, pointer) matches C.
+struct NDIlib_metadata_frame_t {
+    var length: Int32
+    var timecode: Int64
+    var p_data: UnsafeMutablePointer<CChar>?
+
+    init(data: UnsafeMutablePointer<CChar>?) {
+        self.length = 0
+        self.timecode = NDIlib_send_timecode_synthesize
+        self.p_data = data
+    }
+}
+
 // MARK: - Function-pointer typealiases
 
 typealias NDIlib_initialize_func              = @convention(c) () -> Bool
@@ -96,3 +110,6 @@ typealias NDIlib_send_create_func             = @convention(c) (UnsafeRawPointer
 typealias NDIlib_send_destroy_func            = @convention(c) (OpaquePointer?) -> Void
 typealias NDIlib_send_send_audio_v3_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
 typealias NDIlib_send_get_no_connections_func = @convention(c) (OpaquePointer?, UInt32) -> Int32
+typealias NDIlib_send_send_metadata_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
+typealias NDIlib_send_add_connection_metadata_func   = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
+typealias NDIlib_send_clear_connection_metadata_func = @convention(c) (OpaquePointer?) -> Void

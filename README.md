@@ -37,7 +37,7 @@ of animating. While the source is available, the connection count appears
 next to the icon, including `0`.
 
 The count is NDI's own connection count (`NDIlib_send_get_no_connections`,
-polled once a second). It counts connections, not apps or people, and some
+polled every 250 ms). It counts connections, not apps or people, and some
 receivers open more than one: NDI Video Monitor, for example, opens two, so a
 single Video Monitor window shows as `2`.
 
@@ -104,9 +104,33 @@ connect or disconnect. Your choice is remembered. If that device is later
 unplugged, ndi-bar keeps the selection visible as unavailable so you can
 plug it back in, switch to `System Default`, or pick another input.
 
-Changing the audio source or the source prefix while sharing restarts the
-source after a short debounce. Audio is sent at the device's native sample
-rate and channel count, converted to NDI's planar Float32 format.
+Switching the audio source (or the on-demand option) while sharing is
+seamless for receivers: the NDI source stays up and only the capture device
+behind it is swapped, so receivers hear a short gap but stay connected.
+Changing the **source prefix** renames the NDI source, which needs a new
+sender; receivers then have to select the source again. Audio is sent at the
+device's native sample rate and channel count, converted to NDI's planar
+Float32 format. A device switch may change either, and NDI carries both with
+every frame.
+
+### Source metadata
+
+The source name stays fixed so receivers never lose it. The actual input is
+published as NDI metadata instead. It is sent to receivers as they connect
+and pushed again to connected receivers whenever it changes:
+
+```xml
+<ndi_product long_name="ndi-bar audio sender" short_name="ndi-bar"
+             manufacturer="ndi-bar" version="0.3.2" session="default"
+             model_name="ndi-bar" serial=""/>
+<ndi_bar_audio_source name="Elgato Wave:3"/>
+```
+
+`<ndi_product>` is the standard element the NDI SDK uses to identify the
+sending product. NDI has no standard element for "which input is being
+captured", so `<ndi_bar_audio_source>` is ndi-bar specific. Receivers that
+don't know it ignore it, and most receivers don't display connection
+metadata at all.
 
 ## Receiving the audio
 

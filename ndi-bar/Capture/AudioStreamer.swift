@@ -12,6 +12,16 @@
 // last one leaves. macOS's microphone-in-use indicator therefore only shows
 // while someone is actually listening.
 //
+// Seamless switching: `apply(_:)` changes the input or capture mode in place.
+// The NDI sender (and so every receiver connection) stays up; only the
+// AVCaptureSession behind it is swapped, leaving a short audio gap.
+//
+// Metadata: on start, on every input switch and when capture opens, the
+// sender publishes the standard `<ndi_product>` element plus an ndi-bar
+// specific `<ndi_bar_audio_source>` element naming the input. Both are set as
+// connection metadata (for receivers that connect later) and sent as a
+// metadata frame to receivers already connected.
+//
 // Delivery fires on a dedicated serial queue so we never touch the main actor
 // on the hot path. Lifecycle mutation is main-actor isolated; the blocking
 // AVCaptureSession start/stop calls run on a dedicated session queue.
@@ -63,7 +73,8 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
     /// Absorbs receivers that briefly drop and reconnect.
     static let idleCaptureGracePeriod: Duration = .seconds(3)
 
-    let settings: AudioStreamSettings
+    /// Main actor. Changed in place by `apply(_:)`.
+    private(set) var settings: AudioStreamSettings
     let ndiSourceName: String
 
     /// Main actor. Called whenever the number of connected receivers changes.
@@ -93,6 +104,10 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
 
     // Main-actor capture state.
     private var session: AVCaptureSession?
+    /// `settings.deviceID` the open session was built for (nil = default).
+    private var sessionRequestedDeviceID: String?
+    /// Name of the device the open session captures.
+    private var sessionDeviceName: String?
     private var runtimeErrorObserver: NSObjectProtocol?
     private var desiredCapture = false
     private var captureTask: Task<Void, Never>?
@@ -128,6 +143,8 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         // No capture callback can run yet. Starting a session later
         // publishes the fully initialized sender to the delivery queue.
         sender = newSender
+
+        publishMetadata()
 
         if !settings.capturesOnDemand {
             do {
@@ -166,6 +183,28 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         NSLog("[ndi-bar] stopped '\(ndiSourceName)' audio=\(audioSubmissions) dropped=\(droppedBuffers)")
     }
 
+    // MARK: In-place settings changes
+
+    /// Switches the input and/or capture mode without recreating the NDI
+    /// sender, so connected receivers stay connected.
+    @MainActor
+    func apply(_ newSettings: AudioStreamSettings) {
+        guard newSettings != settings else { return }
+        let deviceChanged = newSettings.deviceID != settings.deviceID
+        settings = newSettings
+        guard sender != nil, !isStopping else { return }
+        NSLog("[ndi-bar] '\(ndiSourceName)' switching in place device=\(newSettings.deviceID ?? "system default") onDemand=\(newSettings.capturesOnDemand)")
+        if deviceChanged { publishMetadata() }
+
+        idleStopTask?.cancel()
+        idleStopTask = nil
+        if newSettings.capturesOnDemand {
+            setDesiredCapture(connectionCount > 0)
+        } else {
+            setDesiredCapture(true)
+        }
+    }
+
     // MARK: On-demand capture
 
     @MainActor
@@ -192,6 +231,8 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Always (re)runs the reconcile loop, which also performs device
+    /// switches when the open session no longer matches `settings`.
     @MainActor
     private func setDesiredCapture(_ desired: Bool) {
         desiredCapture = desired
@@ -222,24 +263,37 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
                 await stopCapture()
                 continue
             }
+            if wantsCapture, session != nil, sessionRequestedDeviceID != settings.deviceID {
+                // Input switch: close the old device; the next pass opens
+                // the new one. The sender stays up throughout.
+                await stopCapture()
+                continue
+            }
             return
         }
     }
 
     @MainActor
     private func startCapture() async throws {
-        let (builtSession, deviceID) = try await buildSession()
+        let requestedDeviceID = settings.deviceID
+        let (builtSession, deviceID, deviceName) = try await buildSession(requestedDeviceID: requestedDeviceID)
         session = builtSession
+        sessionRequestedDeviceID = requestedDeviceID
+        sessionDeviceName = deviceName
         observeRuntimeErrors(of: builtSession)
         await startRunning(builtSession)
         NSLog("[ndi-bar] '\(ndiSourceName)' capturing device=\(deviceID)")
         onCaptureDeviceChange?(deviceID)
+        // System Default may resolve to a different device than announced.
+        publishMetadata()
     }
 
     @MainActor
     private func stopCapture() async {
         guard session != nil else { return }
         await teardownSession()
+        sessionRequestedDeviceID = nil
+        sessionDeviceName = nil
         NSLog("[ndi-bar] '\(ndiSourceName)' input closed")
         onCaptureDeviceChange?(nil)
     }
@@ -256,11 +310,11 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
 
     // MARK: Session construction
 
-    private func buildSession() async throws -> (AVCaptureSession, String) {
+    private func buildSession(requestedDeviceID: String?) async throws -> (AVCaptureSession, String, String) {
         try await withCheckedThrowingContinuation { continuation in
             sessionQueue.async { [self] in
                 do {
-                    continuation.resume(returning: try makeConfiguredSession())
+                    continuation.resume(returning: try makeConfiguredSession(requestedDeviceID: requestedDeviceID))
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -270,9 +324,9 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
 
     /// Runs on sessionQueue. Resolves the device at capture time so System
     /// Default follows whatever the default input currently is.
-    private func makeConfiguredSession() throws -> (AVCaptureSession, String) {
+    private func makeConfiguredSession(requestedDeviceID: String?) throws -> (AVCaptureSession, String, String) {
         let resolved: AVCaptureDevice?
-        if let deviceID = settings.deviceID {
+        if let deviceID = requestedDeviceID {
             resolved = AVCaptureDevice(uniqueID: deviceID)
         } else {
             resolved = AVCaptureDevice.default(for: .audio)
@@ -313,7 +367,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         session.addOutput(output)
 
         session.commitConfiguration()
-        return (session, device.uniqueID)
+        return (session, device.uniqueID, device.localizedName)
     }
 
     private func startRunning(_ session: AVCaptureSession) async {
@@ -361,11 +415,60 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         }
     }
 
+    // MARK: Metadata
+
+    /// Publishes product + input-name metadata on the audio queue, so it is
+    /// serialized with audio sends and always runs before the sender is
+    /// destroyed (stop drains that queue first).
+    @MainActor
+    private func publishMetadata() {
+        guard let sender else { return }
+        let elements = [
+            Self.productMetadata,
+            Self.audioSourceMetadata(name: announcedDeviceName),
+        ]
+        audioQueue.async {
+            sender.publishMetadata(elements)
+        }
+    }
+
+    /// The open device if capturing, else the device the settings point at.
+    @MainActor
+    private var announcedDeviceName: String {
+        if let sessionDeviceName { return sessionDeviceName }
+        if let deviceID = settings.deviceID {
+            return AVCaptureDevice(uniqueID: deviceID)?.localizedName ?? "Unavailable input"
+        }
+        return AVCaptureDevice.default(for: .audio)?.localizedName ?? "System Default"
+    }
+
+    /// Standard NDI product identification, as in the SDK's send examples.
+    private static let productMetadata: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        return "<ndi_product long_name=\"ndi-bar audio sender\" short_name=\"ndi-bar\" manufacturer=\"ndi-bar\" version=\"\(xmlEscaped(version))\" session=\"default\" model_name=\"ndi-bar\" serial=\"\"/>"
+    }()
+
+    /// NDI defines no standard element for "which input is this"; this is a
+    /// namespaced, ndi-bar specific element that receivers may ignore.
+    private static func audioSourceMetadata(name: String) -> String {
+        "<ndi_bar_audio_source name=\"\(xmlEscaped(name))\"/>"
+    }
+
+    private static func xmlEscaped(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "'", with: "&apos;")
+    }
+
     // MARK: Connection polling
 
     private func startConnectionPolling() {
         let timer = DispatchSource.makeTimerSource(queue: audioQueue)
-        timer.schedule(deadline: .now(), repeating: .seconds(1), leeway: .milliseconds(100))
+        // Cheap non-blocking call; a short interval keeps on-demand open latency low.
+        timer.schedule(deadline: .now(), repeating: .milliseconds(250), leeway: .milliseconds(50))
         timer.setEventHandler { [weak self] in
             guard let self, let sender = self.sender else { return }
             let count = sender.connectionCount
