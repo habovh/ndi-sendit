@@ -53,8 +53,6 @@ final class NDILibrary: @unchecked Sendable {
     fileprivate var _isSupportedCPU: NDIlib_is_supported_CPU_func?
     fileprivate var _sendCreate: NDIlib_send_create_func?
     fileprivate var _sendDestroy: NDIlib_send_destroy_func?
-    fileprivate var _sendVideoV2: NDIlib_send_send_video_v2_func?
-    fileprivate var _sendVideoAsyncV2: NDIlib_send_send_video_async_v2_func?
     fileprivate var _sendAudioV3: NDIlib_send_send_audio_v3_func?
     fileprivate var _sendGetNoConnections: NDIlib_send_get_no_connections_func?
 
@@ -143,8 +141,6 @@ final class NDILibrary: @unchecked Sendable {
         _isSupportedCPU       = try? sym("NDIlib_is_supported_CPU",        as: NDIlib_is_supported_CPU_func.self)
         _sendCreate           = try sym("NDIlib_send_create",              as: NDIlib_send_create_func.self)
         _sendDestroy          = try sym("NDIlib_send_destroy",             as: NDIlib_send_destroy_func.self)
-        _sendVideoV2          = try sym("NDIlib_send_send_video_v2",       as: NDIlib_send_send_video_v2_func.self)
-        _sendVideoAsyncV2     = try sym("NDIlib_send_send_video_async_v2", as: NDIlib_send_send_video_async_v2_func.self)
         _sendAudioV3          = try sym("NDIlib_send_send_audio_v3",       as: NDIlib_send_send_audio_v3_func.self)
         _sendGetNoConnections = try sym("NDIlib_send_get_no_connections",  as: NDIlib_send_get_no_connections_func.self)
     }
@@ -156,8 +152,6 @@ final class NDILibrary: @unchecked Sendable {
         _isSupportedCPU = nil
         _sendCreate = nil
         _sendDestroy = nil
-        _sendVideoV2 = nil
-        _sendVideoAsyncV2 = nil
         _sendAudioV3 = nil
         _sendGetNoConnections = nil
     }
@@ -171,25 +165,15 @@ final class NDILibrary: @unchecked Sendable {
 
 extension NDILibrary {
 
-    func createSender(name: String, groups: String? = nil, clockVideo: Bool = true) -> OpaquePointer? {
+    func createSender(name: String, groups: String? = nil) -> OpaquePointer? {
         guard let fn = _sendCreate else { return nil }
-        var s = NDIlib_send_create_t(name: name, groups: groups, clockVideo: clockVideo)
+        var s = NDIlib_send_create_t(name: name, groups: groups)
         defer { s.cleanup() }
         return withUnsafePointer(to: &s) { fn(UnsafeRawPointer($0)) }
     }
 
     func destroySender(_ sender: OpaquePointer) {
         _sendDestroy?(sender)
-    }
-
-    func sendVideo(_ sender: OpaquePointer, frame: inout NDIlib_video_frame_v2_t) {
-        guard let fn = _sendVideoV2 else { return }
-        withUnsafePointer(to: &frame) { fn(sender, UnsafeRawPointer($0)) }
-    }
-
-    func sendVideoAsync(_ sender: OpaquePointer, frame: inout NDIlib_video_frame_v2_t) {
-        guard let fn = _sendVideoAsyncV2 else { return }
-        withUnsafePointer(to: &frame) { fn(sender, UnsafeRawPointer($0)) }
     }
 
     func sendAudio(_ sender: OpaquePointer, frame: inout NDIlib_audio_frame_v3_t) {

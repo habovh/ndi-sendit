@@ -1,16 +1,15 @@
 // NDISender.swift
 // Thin RAII wrapper around an NDI sender instance.
 //
-// One instance per NDI source (so one per captured display in our app).
+// One instance per NDI source (one for the shared microphone in our app).
 // Not thread-safe on its own; callers synchronize on a dedicated queue.
 
 import Foundation
-import CoreVideo
 import CoreMedia
 
 final class NDISender: @unchecked Sendable {
     /// Sender creation/destruction is serialized here, never on the main
-    /// thread. Frame and audio sends remain inline on SCK delivery queues.
+    /// thread. Audio sends remain inline on the capture delivery queue.
     private static let lifecycleQueue = DispatchQueue(
         label: "com.ryanvogel.ndi-bar.ndi-sender-lifecycle",
         qos: .userInitiated
@@ -45,8 +44,8 @@ final class NDISender: @unchecked Sendable {
         }
     }
 
-    /// Must be awaited by normal lifecycle teardown. DisplayStreamer first
-    /// stops SCK and drains both callback queues, establishing that no send can
+    /// Must be awaited by normal lifecycle teardown. AudioStreamer first
+    /// stops capture and drains its callback queue, establishing that no send can
     /// overlap this off-main destruction or a subsequent global NDI unload.
     func destroy() async {
         guard destructionState.beginDestroy() else { return }
@@ -76,54 +75,24 @@ final class NDISender: @unchecked Sendable {
         lib.connectionCount(handle, timeoutMs: 0)
     }
 
-    // MARK: - Video
-
-    /// Ships a BGRA `CVPixelBuffer` as an NDI video frame.
-    /// The pixel buffer is locked for the duration of the call so this uses
-    /// the synchronous send. This guarantees the buffer stays valid for the
-    /// complete NDI call without retaining extra frame-sized buffers.
-    @discardableResult
-    func sendVideo(pixelBuffer: CVPixelBuffer,
-                   frameRateN: Int32 = 60000,
-                   frameRateD: Int32 = 1000) -> Bool {
-        let w = Int32(CVPixelBufferGetWidth(pixelBuffer))
-        let h = Int32(CVPixelBufferGetHeight(pixelBuffer))
-        let stride = Int32(CVPixelBufferGetBytesPerRow(pixelBuffer))
-
-        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
-
-        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return false }
-
-        var frame = NDIlib_video_frame_v2_t(
-            width: w,
-            height: h,
-            fourCC: NDIlib_FourCC_video_type_BGRA,
-            frameRateN: frameRateN,
-            frameRateD: frameRateD,
-            strideBytes: stride,
-            data: base
-        )
-
-        lib.sendVideo(handle, frame: &frame)
-        return true
-    }
-
     // MARK: - Audio
 
     /// Ships a CMSampleBuffer of PCM audio as planar-float NDI audio.
     /// Accepts 16-bit or float, interleaved or planar; we normalize to planar Float32.
-    func sendAudio(sampleBuffer: CMSampleBuffer) {
-        guard let audio = NDIAudioFrame(sampleBuffer: sampleBuffer) else { return }
-        sendAudio(audio)
+    /// Returns false when the buffer's PCM layout is unsupported.
+    @discardableResult
+    func sendAudio(sampleBuffer: CMSampleBuffer) -> Bool {
+        guard let audio = NDIAudioFrame(sampleBuffer: sampleBuffer) else { return false }
+        return sendAudio(audio)
     }
 
     /// Ships already-normalized planar Float32 audio.
-    func sendAudio(_ audio: NDIAudioFrame) {
+    @discardableResult
+    func sendAudio(_ audio: NDIAudioFrame) -> Bool {
         guard audio.channels > 0,
               audio.sampleCount > 0,
               audio.planarSamples.count >= audio.channels * audio.sampleCount else {
-            return
+            return false
         }
 
         var samples = audio.planarSamples
@@ -140,6 +109,7 @@ final class NDISender: @unchecked Sendable {
 
             lib.sendAudio(handle, frame: &frame)
         }
+        return true
     }
 }
 
@@ -285,34 +255,6 @@ struct NDIAudioFrame {
             channels: channels,
             sampleCount: numSamples,
             planarSamples: planarSamples
-        )
-    }
-
-    func mixed(with other: NDIAudioFrame) -> NDIAudioFrame? {
-        guard sampleRate == other.sampleRate,
-              channels == other.channels else {
-            return nil
-        }
-
-        let mixedSampleCount = min(sampleCount, other.sampleCount)
-        guard mixedSampleCount > 0 else { return nil }
-
-        var mixed = Array(repeating: Float32.zero, count: channels * mixedSampleCount)
-        for c in 0..<channels {
-            let thisOffset = c * sampleCount
-            let otherOffset = c * other.sampleCount
-            let mixedOffset = c * mixedSampleCount
-            for s in 0..<mixedSampleCount {
-                let sample = planarSamples[thisOffset + s] + other.planarSamples[otherOffset + s]
-                mixed[mixedOffset + s] = max(-1, min(1, sample))
-            }
-        }
-
-        return NDIAudioFrame(
-            sampleRate: sampleRate,
-            channels: channels,
-            sampleCount: mixedSampleCount,
-            planarSamples: mixed
         )
     }
 }

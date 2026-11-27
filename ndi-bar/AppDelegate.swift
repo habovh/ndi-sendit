@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.streamingController.refreshPermissionState()
-                await self?.streamingController.refreshDisplays()
+                self?.streamingController.refreshMicrophones()
             }
         }
     }
@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard terminationReplyGate.begin() else { return .terminateLater }
 
         // AppKit termination is synchronous by default. Delay it until the
-        // async SCK stop barrier has drained callbacks and released senders;
+        // async capture stop barrier has drained callbacks and released senders;
         // only then may NDIlib_destroy/dlclose invalidate function pointers.
         shutdownTask = Task { @MainActor in
             await streamingController.shutdown()
@@ -65,7 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shutdownTask = nil
         }
 
-        // stopCapture is an OS callback and can theoretically never resume.
+        // Capture teardown waits on OS callbacks that can theoretically never
+        // resume.
         // Bound quit latency, but on timeout deliberately leave NDI loaded:
         // callbacks/senders may still exist and process teardown is the only
         // safe cleanup mechanism available at that point.
@@ -100,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = NSWindow(contentViewController: hosting)
         window.title = "ndi-bar Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
-        window.setContentSize(NSSize(width: 500, height: 500))
+        window.setContentSize(NSSize(width: 500, height: 440))
         window.isReleasedWhenClosed = false
         window.center()
 

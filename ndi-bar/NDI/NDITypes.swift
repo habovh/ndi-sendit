@@ -18,20 +18,10 @@ func NDI_FOURCC(_ a: Character, _ b: Character, _ c: Character, _ d: Character) 
     return aa | (bb << 8) | (cc << 16) | (dd << 24)
 }
 
-// Uncompressed video FourCCs
-let NDIlib_FourCC_video_type_UYVY: UInt32 = NDI_FOURCC("U", "Y", "V", "Y")
-let NDIlib_FourCC_video_type_BGRA: UInt32 = NDI_FOURCC("B", "G", "R", "A")
-let NDIlib_FourCC_video_type_BGRX: UInt32 = NDI_FOURCC("B", "G", "R", "X")
-let NDIlib_FourCC_video_type_RGBA: UInt32 = NDI_FOURCC("R", "G", "B", "A")
-let NDIlib_FourCC_video_type_RGBX: UInt32 = NDI_FOURCC("R", "G", "B", "X")
-
 // Audio FourCC (planar Float32, preferred for NDI 5+)
 let NDIlib_FourCC_audio_type_FLTP: UInt32 = NDI_FOURCC("F", "L", "T", "p")
 
-// MARK: - Enum constants
-
-let NDIlib_frame_format_type_progressive: Int32 = 1
-let NDIlib_frame_format_type_interleaved:  Int32 = 0
+// MARK: - Constants
 
 // Sentinel asking the SDK to synthesize a monotonic timecode
 let NDIlib_send_timecode_synthesize: Int64 = Int64.max
@@ -46,7 +36,10 @@ struct NDIlib_send_create_t {
     var clock_video: Bool
     var clock_audio: Bool
 
-    init(name: String, groups: String? = nil, clockVideo: Bool = true, clockAudio: Bool = false) {
+    /// Audio-only senders never clock video (nothing to clock), and live
+    /// microphone capture is already real-time paced, so audio clocking
+    /// would only add latency.
+    init(name: String, groups: String? = nil, clockVideo: Bool = false, clockAudio: Bool = false) {
         self.p_ndi_name = UnsafePointer(strdup(name))
         self.p_groups = groups.map { UnsafePointer(strdup($0)) } ?? nil
         self.clock_video = clockVideo
@@ -58,50 +51,6 @@ struct NDIlib_send_create_t {
         if let p = p_groups { free(UnsafeMutableRawPointer(mutating: p)) }
         p_ndi_name = nil
         p_groups = nil
-    }
-}
-
-/// Mirrors `NDIlib_video_frame_v2_t`.
-/// The trailing union is represented here as `line_stride_in_bytes`; we also
-/// expose `data_size_in_bytes` as a computed alias for the compressed path.
-struct NDIlib_video_frame_v2_t {
-    var xres: Int32
-    var yres: Int32
-    var FourCC: UInt32
-    var frame_rate_N: Int32
-    var frame_rate_D: Int32
-    var picture_aspect_ratio: Float
-    var frame_format_type: Int32
-    var timecode: Int64
-    var p_data: UnsafeMutableRawPointer?
-    var line_stride_in_bytes: Int32
-    var p_metadata: UnsafePointer<CChar>?
-    var timestamp: Int64
-
-    var data_size_in_bytes: Int32 {
-        get { line_stride_in_bytes }
-        set { line_stride_in_bytes = newValue }
-    }
-
-    init(width: Int32,
-         height: Int32,
-         fourCC: UInt32 = NDIlib_FourCC_video_type_BGRA,
-         frameRateN: Int32 = 60000,
-         frameRateD: Int32 = 1000,
-         strideBytes: Int32? = nil,
-         data: UnsafeMutableRawPointer? = nil) {
-        self.xres = width
-        self.yres = height
-        self.FourCC = fourCC
-        self.frame_rate_N = frameRateN
-        self.frame_rate_D = frameRateD
-        self.picture_aspect_ratio = Float(width) / Float(max(height, 1))
-        self.frame_format_type = NDIlib_frame_format_type_progressive
-        self.timecode = NDIlib_send_timecode_synthesize
-        self.p_data = data
-        self.line_stride_in_bytes = strideBytes ?? (width * 4)
-        self.p_metadata = nil
-        self.timestamp = NDIlib_send_timecode_synthesize
     }
 }
 
@@ -145,7 +94,5 @@ typealias NDIlib_is_supported_CPU_func        = @convention(c) () -> Bool
 
 typealias NDIlib_send_create_func             = @convention(c) (UnsafeRawPointer?) -> OpaquePointer?
 typealias NDIlib_send_destroy_func            = @convention(c) (OpaquePointer?) -> Void
-typealias NDIlib_send_send_video_v2_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
-typealias NDIlib_send_send_video_async_v2_func = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
 typealias NDIlib_send_send_audio_v3_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
 typealias NDIlib_send_get_no_connections_func = @convention(c) (OpaquePointer?, UInt32) -> Int32

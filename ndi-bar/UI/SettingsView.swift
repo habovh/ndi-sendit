@@ -12,83 +12,18 @@ struct SettingsView: View {
             get: { controller.selectedMicrophoneDeviceID },
             set: { controller.selectMicrophoneDevice($0) }
         )
-        let cameraSelection = Binding<String>(
-            get: { controller.selectedCameraDeviceID },
-            set: { controller.selectCameraDevice($0) }
-        )
-        let cameraMicrophoneSelection = Binding<String>(
-            get: { controller.cameraMicrophoneDeviceID },
-            set: { controller.selectCameraMicrophoneDevice($0) }
-        )
 
         Form {
             Section("NDI source") {
                 TextField("Source prefix", text: $controller.sourcePrefix)
                     .textFieldStyle(.roundedBorder)
-                Text("NDI sources will appear as \"\(controller.sourcePrefix) – Display N …\" on the network.")
+                Text("The microphone appears as \"\(controller.ndiSourceName)\" on the network.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
-            Section("Capture") {
-                HStack {
-                    Text("Frame rate")
-                    Spacer()
-                    TextField("FPS", value: $controller.fps, format: .number)
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 52)
-                        .accessibilityLabel("Frame rate in frames per second")
-                        .accessibilityHint("Enter a whole number from 1 through 120. Values outside that range are clamped.")
-                    Stepper("Frame rate", value: $controller.fps, in: CapturePreferences.validFPS)
-                        .labelsHidden()
-                        .accessibilityHint("Adjusts frame rate from 1 through 120 frames per second.")
-                }
-                .help("Any whole-number FPS from 1 through 120. Actual delivery can be limited by display and capture cadence.")
-
-                Picker("Output resolution", selection: $controller.resolutionCap) {
-                    ForEach(OutputResolutionCap.allCases) { cap in
-                        Text(cap.displayName).tag(cap)
-                    }
-                }
-                .pickerStyle(.menu)
-                .help("Presets and custom dimensions are maximum bounds. Output preserves source aspect ratio and is never upscaled.")
-
-                if controller.resolutionCap == .custom {
-                    HStack {
-                        Text("Custom maximum")
-                        Spacer()
-                        TextField("Width", value: $controller.customResolutionWidth, format: .number)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 72)
-                            .accessibilityLabel("Custom maximum width in pixels")
-                            .accessibilityHint("Enter a whole number from 2 through 16384. Values outside that range are clamped.")
-                        Text("×")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                        TextField("Height", value: $controller.customResolutionHeight, format: .number)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 72)
-                            .accessibilityLabel("Custom maximum height in pixels")
-                            .accessibilityHint("Enter a whole number from 2 through 16384. Values outside that range are clamped.")
-                    }
-                    .help("Maximum width and height in pixels (2–16384). Changes settle for half a second before active streams restart.")
-                }
-
-                Text("Effective request: \(controller.captureConfigurationSummary). Active streams restart after changes settle.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Text("Out-of-range FPS and custom dimensions are clamped to the limits shown above.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                Toggle("Show cursor", isOn: $controller.showsCursor)
-                Toggle("Capture system audio", isOn: $controller.captureAudio)
-                    .help("Uses ScreenCaptureKit's built-in system audio tap. No BlackHole needed.")
-                Toggle("Capture microphone", isOn: $controller.captureMicrophone)
-                    .disabled(!controller.microphoneCaptureSupported)
-                    .help("Mixes the selected microphone with system audio when both are enabled.")
-
-                Picker("Microphone", selection: microphoneSelection) {
+            Section("Microphone") {
+                Picker("Input", selection: microphoneSelection) {
                     Text("System Default").tag(MicrophoneDevice.systemDefaultID)
                     if controller.selectedMicrophoneDeviceUnavailable {
                         Text("Unavailable selected microphone").tag(controller.selectedMicrophoneDeviceID)
@@ -97,20 +32,22 @@ struct SettingsView: View {
                         Text(device.name).tag(device.id)
                     }
                 }
-                .disabled(!controller.microphoneCaptureSupported || !controller.captureMicrophone)
-                .help("Selects which audio input ScreenCaptureKit uses for microphone capture.")
+                .help("Audio input broadcast over NDI. A running source switches after the change settles.")
 
-                if !controller.microphoneCaptureSupported {
-                    Text("Microphone capture requires macOS 15 or later.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else if controller.captureMicrophone && controller.selectedMicrophoneDeviceUnavailable {
+                Toggle("Share microphone", isOn: Binding(
+                    get: { controller.isStreaming },
+                    set: { _ in controller.toggleStreaming() }
+                ))
+                .disabled(!controller.ndiReady || controller.microphonePermissionDenied)
+
+                if controller.selectedMicrophoneDeviceUnavailable {
                     Text("The selected microphone is not connected. Choose another input or System Default.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else if controller.captureMicrophone && !controller.microphonePermissionGranted {
+                }
+                if controller.microphonePermissionDenied {
                     HStack(spacing: 8) {
-                        Text("Microphone access is required before streaming.")
+                        Text("Microphone access is denied.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -118,50 +55,10 @@ struct SettingsView: View {
                             controller.openMicrophoneSettings()
                         }
                     }
-                }
-            }
-
-            Section("Camera source") {
-                Picker("Camera", selection: cameraSelection) {
-                    Text("System Default").tag(CameraDevice.systemDefaultID)
-                    if controller.selectedCameraDeviceUnavailable {
-                        Text("Unavailable selected camera").tag(controller.selectedCameraDeviceID)
-                    }
-                    ForEach(controller.cameraDevices) { device in
-                        Text(device.name).tag(device.id)
-                    }
-                }
-                .help("Camera captured as a second, independent NDI source.")
-
-                Picker("Microphone", selection: cameraMicrophoneSelection) {
-                    Text("System Default").tag(MicrophoneDevice.systemDefaultID)
-                    if controller.cameraMicrophoneDeviceUnavailable {
-                        Text("Unavailable selected microphone").tag(controller.cameraMicrophoneDeviceID)
-                    }
-                    ForEach(controller.microphoneDevices) { device in
-                        Text(device.name).tag(device.id)
-                    }
-                }
-                .help("Microphone audio sent with the camera source.")
-
-                Text("Start it from the menu bar under \"Camera Source\". It appears as \"\(controller.sourcePrefix) – Camera (…)\" on the network, alongside the display streams.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-
-                if controller.selectedCameraDeviceUnavailable {
-                    Text("The selected camera is not connected. Choose another camera or System Default.")
+                } else if !controller.microphonePermissionGranted {
+                    Text("macOS asks for microphone access the first time you start sharing.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else if !controller.cameraPermissionGranted {
-                    HStack(spacing: 8) {
-                        Text("Camera access is requested when the source first starts.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Open Privacy Settings") {
-                            controller.openCameraSettings()
-                        }
-                    }
                 }
             }
 
@@ -208,10 +105,10 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .padding()
-        .frame(minWidth: 460, minHeight: 480)
+        .frame(minWidth: 460, minHeight: 420)
         .onAppear {
+            controller.refreshPermissionState()
             controller.refreshMicrophones()
-            controller.refreshCameras()
         }
     }
 

@@ -1,20 +1,25 @@
 // StatusMenuController.swift
 // Builds and updates the menubar popup. Re-renders on every open so we
-// always show fresh display and connection state.
+// always show fresh microphone and connection state.
 
 import Foundation
 import AppKit
-import SwiftUI
 import Combine
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {
+    private enum Icon {
+        // SF Symbols 6 (macOS 15) renamed "mic" to "microphone". Fall back to
+        // the older names so the icon still renders on macOS 14.
+        static let idle = ["microphone.badge.xmark", "mic.badge.xmark", "mic.slash"]
+        static let streaming = ["waveform.badge.microphone", "waveform.badge.mic"]
+    }
+
     private let controller: StreamingController
     private let updates: UpdateController
     private let openSettings: () -> Void
 
     private let statusItem: NSStatusItem
-    private let overlay = DisplayHighlightOverlay()
     private var cancellables = Set<AnyCancellable>()
 
     init(controller: StreamingController,
@@ -34,15 +39,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
 
         // React to state changes so the menubar icon updates even while open.
-        controller.$activeDisplayIDs
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.updateButtonIcon() }
-            .store(in: &cancellables)
-        controller.$isCameraStreaming
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.updateButtonIcon() }
-            .store(in: &cancellables)
-        controller.$screenRecordingGranted
+        controller.$isStreaming
+            .combineLatest(controller.$sourcePrefix)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButtonIcon() }
             .store(in: &cancellables)
@@ -51,40 +49,30 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private func configureButton() {
         guard let button = statusItem.button else { return }
         button.imagePosition = .imageLeft
-        button.toolTip = "ndi-bar"
         updateButtonIcon()
     }
 
     private func updateButtonIcon() {
         guard let button = statusItem.button else { return }
-        let name: String = {
-            if !controller.screenRecordingGranted {
-                return "exclamationmark.triangle"
-            }
-            return controller.activeDisplayIDs.isEmpty && !controller.isCameraStreaming
-                ? "rectangle.on.rectangle"
-                : "dot.radiowaves.left.and.right"
-        }()
+        let streaming = controller.isStreaming
         let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "ndi-bar")?
+        let description = streaming ? "ndi-bar: sharing microphone" : "ndi-bar: not sharing"
+        let image = (streaming ? Icon.streaming : Icon.idle)
+            .lazy
+            .compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: description) }
+            .first?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
         button.image = image
+        button.toolTip = streaming ? "ndi-bar — sharing \(controller.ndiSourceName)" : "ndi-bar — not sharing"
     }
 
     // MARK: Menu build
 
     func menuWillOpen(_ menu: NSMenu) {
+        controller.refreshPermissionState()
         controller.refreshMicrophones()
-        controller.refreshCameras()
-        Task { await controller.refreshDisplays() }
         rebuild(menu: menu)
-    }
-
-    func menuDidClose(_ menu: NSMenu) {
-        // Always clear the display-border overlay when the menu closes,
-        // regardless of how it was dismissed (click, ESC, click-away).
-        overlay.hide()
     }
 
     private func rebuild(menu: NSMenu) {
@@ -106,26 +94,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
-        if let err = controller.lastError, controller.screenRecordingGranted {
-            // Don't double up with the permission block below.
-            let item = NSMenuItem(title: "⚠︎ \(err)", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-            menu.addItem(.separator())
-        }
-
-        if !controller.screenRecordingGranted {
-            let header = NSMenuItem(title: "Screen recording permission needed", action: nil, keyEquivalent: "")
+        if controller.microphonePermissionDenied {
+            let header = NSMenuItem(title: "Microphone access denied", action: nil, keyEquivalent: "")
             header.isEnabled = false
             menu.addItem(header)
-
-            let request = NSMenuItem(
-                title: "Grant Screen Recording…",
-                action: #selector(grantPermissionAction),
-                keyEquivalent: ""
-            )
-            request.target = self
-            menu.addItem(request)
 
             let openSys = NSMenuItem(
                 title: "Open Privacy Settings…",
@@ -135,60 +107,18 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             openSys.target = self
             menu.addItem(openSys)
 
-            let hint = NSMenuItem(
-                title: "If the toggle is already on, turn it off and back on, then relaunch.",
-                action: nil,
-                keyEquivalent: ""
-            )
-            hint.isEnabled = false
-            menu.addItem(hint)
-
             menu.addItem(.separator())
-
-            let quit = NSMenuItem(
-                title: "Quit ndi-bar",
-                action: #selector(quitApp),
-                keyEquivalent: "q"
-            )
-            quit.target = self
-            menu.addItem(quit)
-            return
-        }
-
-        // Header
-        let header = NSMenuItem(title: "Displays", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-
-        if controller.displays.isEmpty {
-            let empty = NSMenuItem(title: "No displays detected", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            menu.addItem(empty)
-        } else {
-            for display in controller.displays {
-                menu.addItem(makeDisplayItem(display))
-            }
-        }
-
-        menu.addItem(.separator())
-
-        addCameraSection(to: menu)
-        menu.addItem(.separator())
-
-        if controller.microphoneCaptureSupported {
-            addMicrophoneSection(to: menu)
+        } else if let err = controller.lastError {
+            let item = NSMenuItem(title: "⚠︎ \(err)", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
             menu.addItem(.separator())
         }
 
-        let stopAll = NSMenuItem(
-            title: "Stop All Streams",
-            action: #selector(stopAllAction),
-            keyEquivalent: "."
-        )
-        stopAll.target = self
-        stopAll.isEnabled = !controller.activeDisplayIDs.isEmpty || controller.isCameraStreaming
-        menu.addItem(stopAll)
+        menu.addItem(makeShareItem())
+        menu.addItem(.separator())
 
+        addMicrophoneSection(to: menu)
         menu.addItem(.separator())
 
         let settings = NSMenuItem(
@@ -212,85 +142,31 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(quit)
     }
 
-    private func makeDisplayItem(_ display: DisplayInfo) -> NSMenuItem {
-        let isOn = controller.isStreaming(display)
-        let viewers = isOn ? controller.viewerCount(for: display) : -1
-        let enabled = controller.ndiReady
-
-        let item = NSMenuItem()
-        item.representedObject = display
-        item.isEnabled = enabled
-
-        let view = DisplayMenuItemView(
-            display: display,
-            isStreaming: isOn,
-            viewers: viewers,
-            isEnabled: enabled,
-            onClick: { [weak self] in
-                guard let self else { return }
-                self.controller.toggle(display)
-            },
-            onHoverEnter: { [weak self, id = display.id] in
-                self?.overlay.show(on: id)
-            },
-            onHoverExit: { [weak self, id = display.id] in
-                self?.overlay.hide(ifOn: id)
+    private func makeShareItem() -> NSMenuItem {
+        var title = "Share Microphone"
+        if controller.isStreaming {
+            switch controller.viewerCount {
+            case ..<0: break
+            case 0:  title += "  ·  broadcasting"
+            case 1:  title += "  ·  1 listener"
+            default: title += "  ·  \(controller.viewerCount) listeners"
             }
+        }
+        let item = NSMenuItem(
+            title: title,
+            action: #selector(toggleStreamingAction),
+            keyEquivalent: ""
         )
-        item.view = view
+        item.target = self
+        item.state = controller.isStreaming ? .on : .off
+        item.isEnabled = controller.ndiReady && !controller.microphonePermissionDenied
         return item
-    }
-
-    private func addCameraSection(to menu: NSMenu) {
-        let header = NSMenuItem(title: "Camera Source", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-
-        guard !controller.cameraDevices.isEmpty else {
-            let empty = NSMenuItem(title: "No cameras detected", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            menu.addItem(empty)
-            return
-        }
-
-        for device in controller.cameraDevices {
-            let isActive = controller.isCameraStreaming
-                && controller.activeCameraDeviceID == device.id
-            var title = device.name
-            if isActive {
-                switch controller.cameraViewerCount {
-                case ..<0: break
-                case 0:  title += "  ·  broadcasting"
-                case 1:  title += "  ·  1 viewer"
-                default: title += "  ·  \(controller.cameraViewerCount) viewers"
-                }
-            }
-            let item = NSMenuItem(
-                title: title,
-                action: #selector(toggleCameraAction),
-                keyEquivalent: ""
-            )
-            item.target = self
-            item.representedObject = device
-            item.state = isActive ? .on : .off
-            item.isEnabled = controller.ndiReady
-            menu.addItem(item)
-        }
     }
 
     private func addMicrophoneSection(to menu: NSMenu) {
         let header = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
-
-        let capture = NSMenuItem(
-            title: "Capture Microphone",
-            action: #selector(toggleCaptureMicrophoneAction),
-            keyEquivalent: ""
-        )
-        capture.target = self
-        capture.state = controller.captureMicrophone ? .on : .off
-        menu.addItem(capture)
 
         let systemDefault = makeMicrophoneItem(
             title: "System Default",
@@ -327,6 +203,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         item.target = self
         item.representedObject = id
         item.state = controller.selectedMicrophoneDeviceID == id ? .on : .off
+        if controller.isStreaming,
+           id != MicrophoneDevice.systemDefaultID,
+           id != controller.selectedMicrophoneDeviceID,
+           controller.activeMicrophoneDeviceID == id {
+            // System Default resolved to this device for the running source.
+            item.state = .mixed
+        }
         return item
     }
 
@@ -369,22 +252,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         updates.installAvailableUpdate()
     }
 
-    @objc private func stopAllAction() {
-        Task { await controller.stopAll() }
+    @objc private func toggleStreamingAction() {
+        controller.toggleStreaming()
     }
 
     @objc private func openSettingsAction() {
         openSettings()
-    }
-
-    @objc private func toggleCameraAction(_ sender: NSMenuItem) {
-        guard let device = sender.representedObject as? CameraDevice else { return }
-        controller.toggleCamera(device)
-    }
-
-    @objc private func toggleCaptureMicrophoneAction() {
-        controller.captureMicrophone.toggle()
-        controller.refreshMicrophones()
     }
 
     @objc private func selectMicrophoneAction(_ sender: NSMenuItem) {
@@ -398,18 +271,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         }
     }
 
-    @objc private func grantPermissionAction() {
-        // Fire-and-forget: the controller handles probing TCC and requesting
-        // access. We intentionally do NOT open System Settings from here —
-        // that would steal focus from macOS's native prompt. The menu offers
-        // a separate "Open Privacy Settings…" item for the manual path.
-        Task { @MainActor in
-            await controller.requestScreenRecordingPermission()
-        }
-    }
-
     @objc private func openPrivacySettingsAction() {
-        controller.openScreenRecordingSettings()
+        controller.openMicrophoneSettings()
     }
 
     @objc private func quitApp() {
