@@ -17,8 +17,8 @@
 // AVCaptureSession behind it is swapped, leaving a short audio gap.
 //
 // Metadata: on start, on every input switch and when capture opens, the
-// sender publishes the standard `<ndi_product>` element plus an ndi-bar
-// specific `<ndi_bar_audio_source>` element naming the input. Both are set as
+// sender publishes the standard `<ndi_product>` element plus a Sendit-
+// specific `<sendit_audio_source>` element naming the input. Both are set as
 // connection metadata (for receivers that connect later) and sent as a
 // metadata frame to receivers already connected.
 //
@@ -33,7 +33,7 @@ import Foundation
 import CoreMedia
 
 struct AudioSource: Identifiable, Equatable {
-    static let systemDefaultID = "__ndi_bar_system_default_audio_source__"
+    static let systemDefaultID = "__sendit_system_default_audio_source__"
 
     let id: String
     let name: String
@@ -85,11 +85,11 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
     var onCaptureDeviceChange: (@MainActor (String?) -> Void)?
 
     private let sessionQueue = DispatchQueue(
-        label: "com.ryanvogel.ndi-bar.audio-session",
+        label: "io.becker.ndi-sendit.audio-session",
         qos: .userInitiated
     )
     private let audioQueue = DispatchQueue(
-        label: "com.ryanvogel.ndi-bar.audio",
+        label: "io.becker.ndi-sendit.audio",
         qos: .userInitiated
     )
 
@@ -158,7 +158,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
             }
         }
         startConnectionPolling()
-        NSLog("[ndi-bar] announced '\(ndiSourceName)' device=\(settings.deviceID ?? "system default") onDemand=\(settings.capturesOnDemand)")
+        NSLog("[sendit] announced '\(ndiSourceName)' device=\(settings.deviceID ?? "system default") onDemand=\(settings.capturesOnDemand)")
     }
 
     @MainActor
@@ -180,7 +180,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         await drain(audioQueue)
         setCachedConnectionCount(0)
         await destroyPublishedSender()
-        NSLog("[ndi-bar] stopped '\(ndiSourceName)' audio=\(audioSubmissions) dropped=\(droppedBuffers)")
+        NSLog("[sendit] stopped '\(ndiSourceName)' audio=\(audioSubmissions) dropped=\(droppedBuffers)")
     }
 
     // MARK: In-place settings changes
@@ -193,7 +193,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         let deviceChanged = newSettings.deviceID != settings.deviceID
         settings = newSettings
         guard sender != nil, !isStopping else { return }
-        NSLog("[ndi-bar] '\(ndiSourceName)' switching in place device=\(newSettings.deviceID ?? "system default") onDemand=\(newSettings.capturesOnDemand)")
+        NSLog("[sendit] '\(ndiSourceName)' switching in place device=\(newSettings.deviceID ?? "system default") onDemand=\(newSettings.capturesOnDemand)")
         if deviceChanged { publishMetadata() }
 
         idleStopTask?.cancel()
@@ -251,7 +251,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
                 do {
                     try await startCapture()
                 } catch {
-                    NSLog("[ndi-bar] on-demand capture failed: \(error)")
+                    NSLog("[sendit] on-demand capture failed: \(error)")
                     desiredCapture = false
                     await stopCapture()
                     reportFailure(error)
@@ -282,7 +282,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         sessionDeviceName = deviceName
         observeRuntimeErrors(of: builtSession)
         await startRunning(builtSession)
-        NSLog("[ndi-bar] '\(ndiSourceName)' capturing device=\(deviceID)")
+        NSLog("[sendit] '\(ndiSourceName)' capturing device=\(deviceID)")
         onCaptureDeviceChange?(deviceID)
         // System Default may resolve to a different device than announced.
         publishMetadata()
@@ -294,7 +294,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
         await teardownSession()
         sessionRequestedDeviceID = nil
         sessionDeviceName = nil
-        NSLog("[ndi-bar] '\(ndiSourceName)' input closed")
+        NSLog("[sendit] '\(ndiSourceName)' input closed")
         onCaptureDeviceChange?(nil)
     }
 
@@ -409,7 +409,7 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
             let error = note.userInfo?[AVCaptureSessionErrorKey] as? Error
             MainActor.assumeIsolated {
                 guard let self else { return }
-                NSLog("[ndi-bar] audio session runtime error: \(error?.localizedDescription ?? "unknown")")
+                NSLog("[sendit] audio session runtime error: \(error?.localizedDescription ?? "unknown")")
                 self.reportFailure(error ?? AudioStreamerError.configurationFailed("the capture session stopped unexpectedly"))
             }
         }
@@ -445,13 +445,13 @@ final class AudioStreamer: NSObject, @unchecked Sendable {
     /// Standard NDI product identification, as in the SDK's send examples.
     private static let productMetadata: String = {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-        return "<ndi_product long_name=\"ndi-bar audio sender\" short_name=\"ndi-bar\" manufacturer=\"ndi-bar\" version=\"\(xmlEscaped(version))\" session=\"default\" model_name=\"ndi-bar\" serial=\"\"/>"
+        return "<ndi_product long_name=\"Sendit audio sender\" short_name=\"Sendit\" manufacturer=\"Jordan Becker\" version=\"\(xmlEscaped(version))\" session=\"default\" model_name=\"Sendit\" serial=\"\"/>"
     }()
 
     /// NDI defines no standard element for "which input is this"; this is a
-    /// namespaced, ndi-bar specific element that receivers may ignore.
+    /// namespaced, Sendit-specific element that receivers may ignore.
     private static func audioSourceMetadata(name: String) -> String {
-        "<ndi_bar_audio_source name=\"\(xmlEscaped(name))\"/>"
+        "<sendit_audio_source name=\"\(xmlEscaped(name))\"/>"
     }
 
     private static func xmlEscaped(_ value: String) -> String {
@@ -525,12 +525,12 @@ extension AudioStreamer: AVCaptureAudioDataOutputSampleBufferDelegate {
         } else {
             droppedBuffers += 1
             if droppedBuffers == 1 {
-                NSLog("[ndi-bar] '\(ndiSourceName)': dropped an audio buffer in an unsupported PCM format")
+                NSLog("[sendit] '\(ndiSourceName)': dropped an audio buffer in an unsupported PCM format")
             }
         }
     }
 }
 
 extension Notification.Name {
-    static let audioStreamFailed = Notification.Name("com.ryanvogel.ndi-bar.audioStreamFailed")
+    static let audioStreamFailed = Notification.Name("io.becker.ndi-sendit.audioStreamFailed")
 }

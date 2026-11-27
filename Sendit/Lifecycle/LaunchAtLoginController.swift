@@ -36,7 +36,7 @@ final class LaunchAtLoginController: ObservableObject {
             }
             lastError = nil
         } catch {
-            NSLog("[ndi-bar] launch at login \(enabled ? "register" : "unregister") failed: \(error.localizedDescription)")
+            NSLog("[sendit] launch at login \(enabled ? "register" : "unregister") failed: \(error.localizedDescription)")
             lastError = error.localizedDescription
         }
         refresh()

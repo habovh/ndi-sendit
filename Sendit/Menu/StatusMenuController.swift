@@ -98,9 +98,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         applyIconState(state)
         button.setAccessibilityLabel({
             switch state {
-            case .idle: return "ndi-bar: not sharing"
-            case .broadcasting: return "ndi-bar: sharing, nobody listening"
-            case .listened: return "ndi-bar: sharing, being listened to"
+            case .idle: return "Sendit: not sharing"
+            case .broadcasting: return "Sendit: sharing, nobody listening"
+            case .listened: return "Sendit: sharing, being listened to"
             }
         }())
 
@@ -111,10 +111,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
                 string: " \(listeners)",
                 attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)]
             )
-            button.toolTip = "ndi-bar — sharing \(controller.ndiSourceName) · \(Self.listenerPhrase(listeners))"
+            button.toolTip = "Sendit — sharing \(controller.ndiSourceName) · \(Self.listenerPhrase(listeners))"
         } else {
             button.attributedTitle = NSAttributedString(string: "")
-            button.toolTip = "ndi-bar — not sharing"
+            button.toolTip = "Sendit — not sharing"
         }
     }
 
@@ -243,7 +243,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         let quit = NSMenuItem(
-            title: "Quit ndi-bar",
+            title: "Quit Sendit",
             action: #selector(quitApp),
             keyEquivalent: "q"
         )

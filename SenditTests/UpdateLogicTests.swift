@@ -1,5 +1,5 @@
 import XCTest
-@testable import ndi_bar
+@testable import Sendit
 
 final class UpdateLogicTests: XCTestCase {
 
@@ -37,7 +37,7 @@ final class UpdateLogicTests: XCTestCase {
     ) -> UpdateReleaseInfo {
         UpdateReleaseInfo(
             tagName: tag,
-            htmlURL: URL(string: "https://github.com/R44VC0RP/ndi-bar/releases/tag/\(tag)")!,
+            htmlURL: URL(string: "https://github.com/habovh/ndi-sendit/releases/tag/\(tag)")!,
             draft: draft,
             prerelease: prerelease,
             assets: assetNames.map {
@@ -51,25 +51,25 @@ final class UpdateLogicTests: XCTestCase {
 
     func testNewerReleaseWithCanonicalAssetsIsInstallable() {
         let update = UpdateLogic.availableUpdate(
-            from: release(tag: "v0.3.0", assetNames: ["ndi-bar-v0.3.0.zip", "ndi-bar-v0.3.0.zip.sha256"]),
+            from: release(tag: "v0.3.0", assetNames: ["sendit-v0.3.0.zip", "sendit-v0.3.0.zip.sha256"]),
             currentVersion: SemanticVersion("0.2.1")!
         )
 
         XCTAssertEqual(update?.version, SemanticVersion("0.3.0"))
-        XCTAssertEqual(update?.zipAssetName, "ndi-bar-v0.3.0.zip")
+        XCTAssertEqual(update?.zipAssetName, "sendit-v0.3.0.zip")
         XCTAssertNotNil(update?.checksumAssetURL)
     }
 
     func testOlderEqualDraftAndPrereleaseAreNotOffered() {
         let current = SemanticVersion("0.3.0")!
-        let assets = ["ndi-bar-v0.3.1.zip"]
+        let assets = ["sendit-v0.3.1.zip"]
 
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "v0.2.1", assetNames: ["ndi-bar-v0.2.1.zip"]),
+            from: release(tag: "v0.2.1", assetNames: ["sendit-v0.2.1.zip"]),
             currentVersion: current
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "v0.3.0", assetNames: ["ndi-bar-v0.3.0.zip"]),
+            from: release(tag: "v0.3.0", assetNames: ["sendit-v0.3.0.zip"]),
             currentVersion: current
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
@@ -106,7 +106,7 @@ final class UpdateLogicTests: XCTestCase {
         let update = UpdateLogic.availableUpdate(
             from: release(
                 tag: "v0.3.0",
-                assetNames: ["ndi-bar-v0.3.0.zip", "ndi-bar-v0.2.1.zip.sha256"]
+                assetNames: ["sendit-v0.3.0.zip", "sendit-v0.2.1.zip.sha256"]
             ),
             currentVersion: SemanticVersion("0.2.1")!
         )
@@ -118,9 +118,9 @@ final class UpdateLogicTests: XCTestCase {
     private let digest = String(repeating: "ab", count: 32)
 
     func testParsesShasumOutputForNamedAsset() {
-        let contents = "\(digest)  ndi-bar-v0.3.0.zip\n"
+        let contents = "\(digest)  sendit-v0.3.0.zip\n"
         XCTAssertEqual(
-            UpdateLogic.expectedChecksum(fromSha256File: contents, assetName: "ndi-bar-v0.3.0.zip"),
+            UpdateLogic.expectedChecksum(fromSha256File: contents, assetName: "sendit-v0.3.0.zip"),
             digest
         )
     }
@@ -128,8 +128,8 @@ final class UpdateLogicTests: XCTestCase {
     func testParsesBinaryModeAndBareDigestLines() {
         XCTAssertEqual(
             UpdateLogic.expectedChecksum(
-                fromSha256File: "\(digest) *ndi-bar-v0.3.0.zip",
-                assetName: "ndi-bar-v0.3.0.zip"
+                fromSha256File: "\(digest) *sendit-v0.3.0.zip",
+                assetName: "sendit-v0.3.0.zip"
             ),
             digest
         )
@@ -142,18 +142,18 @@ final class UpdateLogicTests: XCTestCase {
     func testNormalizesDigestCaseAndRejectsWrongNameOrMalformedDigest() {
         XCTAssertEqual(
             UpdateLogic.expectedChecksum(
-                fromSha256File: "\(digest.uppercased())  ndi-bar-v0.3.0.zip",
-                assetName: "ndi-bar-v0.3.0.zip"
+                fromSha256File: "\(digest.uppercased())  sendit-v0.3.0.zip",
+                assetName: "sendit-v0.3.0.zip"
             ),
             digest
         )
         XCTAssertNil(UpdateLogic.expectedChecksum(
             fromSha256File: "\(digest)  other.zip",
-            assetName: "ndi-bar-v0.3.0.zip"
+            assetName: "sendit-v0.3.0.zip"
         ))
         XCTAssertNil(UpdateLogic.expectedChecksum(
-            fromSha256File: "zzzz  ndi-bar-v0.3.0.zip",
-            assetName: "ndi-bar-v0.3.0.zip"
+            fromSha256File: "zzzz  sendit-v0.3.0.zip",
+            assetName: "sendit-v0.3.0.zip"
         ))
         XCTAssertNil(UpdateLogic.expectedChecksum(fromSha256File: "", assetName: "a.zip"))
     }
@@ -162,13 +162,13 @@ final class UpdateLogicTests: XCTestCase {
         let json = """
         {
           "tag_name": "v0.3.0",
-          "html_url": "https://github.com/R44VC0RP/ndi-bar/releases/tag/v0.3.0",
+          "html_url": "https://github.com/habovh/ndi-sendit/releases/tag/v0.3.0",
           "draft": false,
           "prerelease": false,
           "assets": [
             {
-              "name": "ndi-bar-v0.3.0.zip",
-              "browser_download_url": "https://github.com/R44VC0RP/ndi-bar/releases/download/v0.3.0/ndi-bar-v0.3.0.zip"
+              "name": "sendit-v0.3.0.zip",
+              "browser_download_url": "https://github.com/habovh/ndi-sendit/releases/download/v0.3.0/sendit-v0.3.0.zip"
             }
           ]
         }
@@ -176,6 +176,6 @@ final class UpdateLogicTests: XCTestCase {
         let decoded = try JSONDecoder().decode(UpdateReleaseInfo.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.tagName, "v0.3.0")
         XCTAssertEqual(decoded.assets.count, 1)
-        XCTAssertEqual(decoded.assets.first?.name, "ndi-bar-v0.3.0.zip")
+        XCTAssertEqual(decoded.assets.first?.name, "sendit-v0.3.0.zip")
     }
 }

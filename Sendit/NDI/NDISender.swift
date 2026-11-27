@@ -11,7 +11,7 @@ final class NDISender: @unchecked Sendable {
     /// Sender creation/destruction is serialized here, never on the main
     /// thread. Audio sends remain inline on the capture delivery queue.
     private static let lifecycleQueue = DispatchQueue(
-        label: "com.ryanvogel.ndi-bar.ndi-sender-lifecycle",
+        label: "io.becker.ndi-sendit.ndi-sender-lifecycle",
         qos: .userInitiated
     )
 
@@ -24,11 +24,11 @@ final class NDISender: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(Self.lifecycleQueue))
         precondition(!Thread.isMainThread)
         guard lib.isLoaded else {
-            NSLog("[ndi-bar] NDISender: library not loaded")
+            NSLog("[sendit] NDISender: library not loaded")
             return nil
         }
         guard let h = lib.createSender(name: name) else {
-            NSLog("[ndi-bar] NDISender: createSender failed for \(name)")
+            NSLog("[sendit] NDISender: createSender failed for \(name)")
             return nil
         }
         self.name = name

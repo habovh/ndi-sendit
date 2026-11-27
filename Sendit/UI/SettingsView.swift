@@ -1,5 +1,5 @@
 // SettingsView.swift
-// Minimal preferences UI. Exposed via the Settings scene in NDIBarApp.
+// Minimal preferences UI. Exposed via the Settings scene in SenditApp.
 
 import SwiftUI
 
@@ -20,14 +20,14 @@ struct SettingsView: View {
                     get: { launchAtLogin.isEnabled },
                     set: { launchAtLogin.setEnabled($0) }
                 ))
-                .help("Starts ndi-bar in the menu bar when you log in.")
+                .help("Starts Sendit in the menu bar when you log in.")
 
-                Toggle("Start sharing when ndi-bar opens", isOn: $controller.startsSharingOnLaunch)
+                Toggle("Start sharing when Sendit opens", isOn: $controller.startsSharingOnLaunch)
                     .help("Announces the NDI source right after launch, so the audio is available without opening the menu.")
 
                 if launchAtLogin.requiresApproval {
                     HStack(spacing: 8) {
-                        Text("Allow ndi-bar in Login Items to finish enabling this.")
+                        Text("Allow Sendit in Login Items to finish enabling this.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         Spacer()

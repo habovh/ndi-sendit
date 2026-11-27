@@ -1,15 +1,15 @@
 # AGENTS.md
 
 ## Purpose
-- Repository guidance for agentic coding tools working in ndi-bar.
+- Repository guidance for agentic coding tools working in Sendit.
 - Project is a macOS menu bar app that shares an audio input (mic, interface,
   virtual device) as an audio-only NDI source (SwiftUI + AppKit). UI calls
   it an "audio source"; only TCC wording says "Microphone" (macOS's term).
-- Primary target: `ndi-bar`; unit-test target: `ndi-barTests`.
+- Primary target: `Sendit`; unit-test target: `SenditTests`.
 
 ## Repository Layout
 - `project.yml` — xcodegen manifest. Single source of truth for the Xcode project.
-- `ndi-bar/` — Swift sources, entitlements, Info.plist, Assets.xcassets.
+- `Sendit/` — Swift sources, entitlements, Info.plist, Assets.xcassets.
   - `NDI/` — Runtime loader and C-struct mirrors for libndi.dylib.
   - `Capture/` — `AudioStreamer` (AVCaptureSession audio input → NDI).
   - `Lifecycle/` — termination gate, `LaunchAtLoginController` (SMAppService).
@@ -17,12 +17,12 @@
   - `Update/` — self-updater (GitHub Releases check, verified in-place install).
   - `Menu/` — NSStatusItem/NSMenu controller.
   - `UI/` — SwiftUI Settings view.
-- `ndi-barTests/` — updater logic unit tests.
+- `SenditTests/` — updater logic unit tests.
 - `Makefile` — `make gen | open | build | release | run | clean`.
 
 ## Tooling / Environment
 - Xcode 16+ required (Swift 5.10, macOS 14+ deployment target).
-- `xcodegen` required to materialize `ndi-bar.xcodeproj`. Install with
+- `xcodegen` required to materialize `Sendit.xcodeproj`. Install with
   `brew install xcodegen`; then `make gen`.
 - `libndi.dylib` is loaded at runtime via `dlopen`. The build does NOT link
   against the NDI SDK, so the project compiles even without the SDK
@@ -39,7 +39,7 @@
 
 Raw xcodebuild equivalents:
 ```sh
-xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
+xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   -configuration Debug -destination 'platform=macOS' build
 ```
 
@@ -53,7 +53,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   ```
   Signing identity defaults to `Developer ID Application`. Notary
   credentials are loaded from the keychain profile in `NOTARY_PROFILE`
-  (default: `NDIBAR_NOTARY`). Store them once via `make notary-login`.
+  (default: `SENDIT_NOTARY`). Store them once via `make notary-login`.
 - `make dist` does: sign Release build → verify codesign → zip → notarize
   via `xcrun notarytool submit --wait` → staple ticket → re-zip → sha256.
 - Do NOT commit a Team ID to `project.yml`. Keep it in env.
@@ -62,7 +62,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 
 ## Test Commands
 ```sh
-xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
+xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   -destination 'platform=macOS' test
 ```
 
@@ -71,7 +71,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   static-check signal. Do not add linters unless explicitly requested.
 
 ## Architecture Notes (Important)
-- `NDIBarApp.swift` is the `@main` entry point; it uses
+- `SenditApp.swift` is the `@main` entry point; it uses
   `@NSApplicationDelegateAdaptor` because menubar apps still need
   `NSStatusItem` wiring via AppKit.
 - `AppDelegate` is `@MainActor` and owns the `StreamingController` plus the
@@ -106,7 +106,7 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   `sessionRequestedDeviceID` with `settings.deviceID`). Only a source-name
   change recreates the sender — NDI cannot rename a sender, and receivers
   track sources by name, so never put the device name in the source name.
-- Metadata: `publishMetadata()` sends `<ndi_product>` + `<ndi_bar_audio_source
+- Metadata: `publishMetadata()` sends `<ndi_product>` + `<sendit_audio_source
   name=…>` as connection metadata and as a metadata frame, on start, on input
   switch and when capture opens. It runs on `audioQueue` (serialized with
   audio sends, drained before sender destruction). Metadata symbols are
@@ -115,12 +115,12 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
   Do not reintroduce them — they bring back Screen Recording / Camera TCC
   prompts and entitlements.
 - `UpdateController` (@MainActor, owned by AppDelegate) self-updates the app:
-  checks `releases/latest` for repo `R44VC0RP/ndi-bar` daily and on demand,
+  checks `releases/latest` for repo `habovh/ndi-sendit` daily and on demand,
   then downloads the release zip, verifies sha256 + `codesign --verify` +
   Team ID match (ad-hoc dev builds accept any Developer ID team), swaps the
   bundle via same-volume renames, and relaunches after graceful termination.
   Pure logic lives in `UpdateModels.swift` and is covered by unit tests.
-  Release asset names must stay `ndi-bar-v<X.Y.Z>.zip` (+ `.zip.sha256`) —
+  Release asset names must stay `sendit-v<X.Y.Z>.zip` (+ `.zip.sha256`) —
   the updater resolves them by that convention.
 - `NDILibrary` is a singleton that dlopen's libndi.dylib. All NDI C entry
   points are resolved via `dlsym` and stored as `@convention(c)` function
@@ -204,13 +204,13 @@ xcodebuild -project ndi-bar.xcodeproj -scheme ndi-bar \
 
 ## Change Safety Checklist (for agents)
 - Run `make gen && make build` after code changes.
-- If you modify any file under `ndi-bar/` you usually don't need to re-run
+- If you modify any file under `Sendit/` you usually don't need to re-run
   `make gen`; xcodegen picks up files by path. Re-run it when adding a new
   file AND you don't see it in Xcode, or when editing `project.yml`.
 - The app is unreleased: `UserDefaults` keys may be renamed freely for now.
   Once a release ships, add migration logic in `StreamingController.init`
   for any key change.
-- `ndi-bar/ndi-bar.entitlements` and `ndi-bar/Info.plist` are GENERATED by
+- `Sendit/Sendit.entitlements` and `Sendit/Info.plist` are GENERATED by
   xcodegen from the `entitlements.properties` and `info.properties` blocks
   in `project.yml`. Never edit the generated files directly — `make gen`
   silently overwrites them.

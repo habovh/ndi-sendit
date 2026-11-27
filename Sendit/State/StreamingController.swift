@@ -164,7 +164,7 @@ final class StreamingController: ObservableObject {
         } catch {
             ndiReady = false
             lastError = error.localizedDescription
-            NSLog("[ndi-bar] NDI load failed: \(error.localizedDescription)")
+            NSLog("[sendit] NDI load failed: \(error.localizedDescription)")
         }
         refreshPermissionState()
         refreshAudioSources()
@@ -311,7 +311,7 @@ final class StreamingController: ObservableObject {
                     lastError = nil
                 }
             } catch {
-                NSLog("[ndi-bar] audio source start failed: \(error)")
+                NSLog("[sendit] audio source start failed: \(error)")
                 if streamer === newStreamer { streamer = nil }
                 desiredActive = false
                 isStreaming = false

@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             guard terminationReplyGate.resolve(.timedOut) else { return }
 
-            NSLog("[ndi-bar] shutdown timed out after \(Self.shutdownTimeoutSeconds)s; terminating without destroying or unloading NDI")
+            NSLog("[sendit] shutdown timed out after \(Self.shutdownTimeoutSeconds)s; terminating without destroying or unloading NDI")
             sender.reply(toApplicationShouldTerminate: true)
             shutdownWatchdogTask = nil
         }
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launchAtLogin: launchAtLoginController
         ))
         let window = NSWindow(contentViewController: hosting)
-        window.title = "ndi-bar Settings"
+        window.title = "Sendit Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.setContentSize(NSSize(width: 500, height: 560))
         window.isReleasedWhenClosed = false

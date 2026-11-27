@@ -33,9 +33,9 @@ final class UpdateController: ObservableObject {
         static let lastUpdateCheckDate = "lastUpdateCheckDate"
     }
 
-    static let repository = "R44VC0RP/ndi-bar"
+    static let repository = "habovh/ndi-sendit"
     private static let checkInterval: TimeInterval = 60 * 60 * 24
-    private static let staleBundlePrefix = ".ndi-bar-old-"
+    private static let staleBundlePrefix = ".sendit-old-"
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var lastCheckDate: Date?
@@ -110,12 +110,12 @@ final class UpdateController: ObservableObject {
             }
             if let update = UpdateLogic.availableUpdate(from: release, currentVersion: currentVersion) {
                 phase = .available(update)
-                NSLog("[ndi-bar] update available: \(update.tagName) (current \(currentVersion))")
+                NSLog("[sendit] update available: \(update.tagName) (current \(currentVersion))")
             } else {
                 phase = userInitiated ? .upToDate : .idle
             }
         } catch {
-            NSLog("[ndi-bar] update check failed: \(error.localizedDescription)")
+            NSLog("[sendit] update check failed: \(error.localizedDescription)")
             if userInitiated {
                 phase = .failed("Update check failed: \(error.localizedDescription)")
             }
@@ -129,7 +129,7 @@ final class UpdateController: ObservableObject {
         }
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("ndi-bar/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sendit/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -151,7 +151,7 @@ final class UpdateController: ObservableObject {
                 try await self.install(update)
                 // Success ends in relaunch; this line is never reached.
             } catch {
-                NSLog("[ndi-bar] update install failed: \(error.localizedDescription)")
+                NSLog("[sendit] update install failed: \(error.localizedDescription)")
                 self.phase = .failed(error.localizedDescription)
             }
             self.isInstalling = false
@@ -185,7 +185,7 @@ final class UpdateController: ObservableObject {
         if let checksumAssetURL = update.checksumAssetURL {
             try await verifyChecksum(zipURL: zipURL, checksumAssetURL: checksumAssetURL, assetName: update.zipAssetName)
         } else {
-            NSLog("[ndi-bar] release \(update.tagName) publishes no .sha256 asset; relying on signature checks")
+            NSLog("[sendit] release \(update.tagName) publishes no .sha256 asset; relying on signature checks")
         }
 
         let extractDir = stagingDir.appendingPathComponent("extracted", isDirectory: true)
@@ -216,7 +216,7 @@ final class UpdateController: ObservableObject {
         try? fm.removeItem(at: parkedOld)
 
         phase = .installing("Relaunching…")
-        NSLog("[ndi-bar] installed \(update.tagName); relaunching")
+        NSLog("[sendit] installed \(update.tagName); relaunching")
         try scheduleRelaunch(of: bundleURL)
         // Graceful path: stops streams, destroys senders, unloads NDI.
         NSApp.terminate(nil)
@@ -226,7 +226,7 @@ final class UpdateController: ObservableObject {
 
     private func download(_ remote: URL, to destination: URL) async throws -> URL {
         var request = URLRequest(url: remote)
-        request.setValue("ndi-bar/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sendit/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 300
         let (temporary, response) = try await URLSession.shared.download(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -240,7 +240,7 @@ final class UpdateController: ObservableObject {
 
     private func verifyChecksum(zipURL: URL, checksumAssetURL: URL, assetName: String) async throws {
         var request = URLRequest(url: checksumAssetURL)
-        request.setValue("ndi-bar/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sendit/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,

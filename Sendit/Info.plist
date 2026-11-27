@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>ndi-bar</string>
+	<string>Sendit</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -27,8 +27,8 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>ndi-bar is independent software. NDI® is a registered trademark of Vizrt NDI AB.</string>
+	<string>Sendit is independent software. NDI® is a registered trademark of Vizrt NDI AB.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>ndi-bar captures the selected microphone and broadcasts it as an NDI audio source on your local network.</string>
+	<string>Sendit captures the selected audio input and broadcasts it as an NDI audio source on your local network.</string>
 </dict>
 </plist>

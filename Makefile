@@ -1,4 +1,4 @@
-# ndi-bar — native macOS menubar NDI microphone sender
+# Sendit — native macOS menubar NDI microphone sender
 #
 # Common entry points. xcodegen generates the .xcodeproj from project.yml.
 
@@ -8,17 +8,17 @@ SHELL := /bin/bash
 # every multi-command recipe explicitly with this as well.
 FAIL_FAST := set -eu -o pipefail
 
-PROJECT       := ndi-bar.xcodeproj
-SCHEME        := ndi-bar
+PROJECT       := Sendit.xcodeproj
+SCHEME        := Sendit
 CONFIGURATION ?= Debug
 DESTINATION   := platform=macOS
 INSTALL_DIR   ?= $(HOME)/Applications
 
 # --- Release signing / notarization -----------------------------------------
 # Keep credentials and machine-specific Xcode selection outside this file:
-#   TEAM_ID=ABCDE12345 NOTARY_PROFILE=NDIBAR_NOTARY make dist
+#   TEAM_ID=ABCDE12345 NOTARY_PROFILE=SENDIT_NOTARY make dist
 TEAM_ID             ?=
-NOTARY_PROFILE      ?= NDIBAR_NOTARY
+NOTARY_PROFILE      ?= SENDIT_NOTARY
 SIGN_IDENTITY       ?= Developer ID Application
 DIST_DIR            := dist
 RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData
@@ -39,7 +39,7 @@ ifeq ($(BUILD_IS_VALID),)
 $(error project.yml CURRENT_PROJECT_VERSION is missing or invalid; expected a positive integer)
 endif
 
-ZIP_NAME      := ndi-bar-v$(VERSION).zip
+ZIP_NAME      := sendit-v$(VERSION).zip
 CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
@@ -54,7 +54,7 @@ help:
 	@echo "make test               - run unit tests"
 	@echo "make strict-concurrency - build with complete Swift concurrency checks"
 	@echo "make run                - build Debug and launch the app"
-	@echo "make kill               - terminate any running ndi-bar process"
+	@echo "make kill               - terminate any running Sendit process"
 	@echo "make install            - build Release and copy the app to $(INSTALL_DIR)"
 	@echo "make uninstall          - remove the app from $(INSTALL_DIR)"
 	@echo "make reset-tcc          - clear stale local-development microphone grants"
@@ -119,7 +119,7 @@ run: build
 	open "$$APP_PATH"
 
 kill:
-	@pkill -x "$(SCHEME)" 2>/dev/null && echo "ndi-bar terminated" || echo "ndi-bar not running"
+	@pkill -x "$(SCHEME)" 2>/dev/null && echo "Sendit terminated" || echo "Sendit not running"
 
 install: gen
 	@xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration Release -destination '$(DESTINATION)' build
@@ -133,7 +133,7 @@ install: gen
 	cp -R "$$APP_PATH" "$(INSTALL_DIR)/$(SCHEME).app"; \
 	echo "Installed to $(INSTALL_DIR)/$(SCHEME).app"; \
 	echo "Resetting TCC so the fresh cdhash gets a clean microphone grant…"; \
-	tccutil reset Microphone com.ryanvogel.ndi-bar >/dev/null 2>&1 || true; \
+	tccutil reset Microphone io.becker.ndi-sendit >/dev/null 2>&1 || true; \
 	open "$(INSTALL_DIR)/$(SCHEME).app"; \
 	echo ""; \
 	echo "Click the menubar icon → Share Microphone → Allow when macOS prompts."
@@ -149,8 +149,8 @@ uninstall:
 reset-tcc:
 	@pkill -x "$(SCHEME)" 2>/dev/null || true
 	@sleep 0.3
-	tccutil reset Microphone com.ryanvogel.ndi-bar
-	@echo "Relaunch ndi-bar and allow microphone access when macOS prompts."
+	tccutil reset Microphone io.becker.ndi-sendit
+	@echo "Relaunch Sendit and allow microphone access when macOS prompts."
 
 # One-time interactive storage of notarytool credentials in the login keychain.
 notary-login:
@@ -235,7 +235,7 @@ _release-path-gate:
 		echo 'error: lipo could not inspect release executable architectures' >&2; \
 		exit 1; \
 	fi; \
-	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/ndi-bar-path-gate.XXXXXX"); \
+	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-path-gate.XXXXXX"); \
 	trap 'rm -rf "$$VERIFY_DIR"' EXIT; \
 	for ARCH in arm64 x86_64; do \
 		[[ " $$ARCHS " == *" $$ARCH "* ]] || { echo "error: required architecture missing from release executable: $$ARCH" >&2; exit 1; }; \
@@ -293,7 +293,7 @@ sign: gen
 	test -f "$$EXECUTABLE" || { echo "error: release executable not found" >&2; exit 1; }; \
 	PATH_GATE_GREP=/usr/bin/grep PATH_GATE_NM=/usr/bin/nm RELEASE_EXECUTABLE="$$EXECUTABLE" \
 		$(MAKE) --no-print-directory _release-path-gate; \
-	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/ndi-bar-verify.XXXXXX"); \
+	VERIFY_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-verify.XXXXXX"); \
 	trap 'rm -rf "$$VERIFY_DIR"' EXIT; \
 	ENTITLEMENTS_PLIST="$$VERIFY_DIR/entitlements.plist"; \
 	codesign -d --entitlements :- "$$APP" > "$$ENTITLEMENTS_PLIST" 2>/dev/null; \
@@ -347,7 +347,7 @@ dist: sign
 	fi; \
 	rm -rf "$(DIST_DIR)"; \
 	mkdir -p "$(DIST_DIR)"; \
-	TMP_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/ndi-bar-dist.XXXXXX"); \
+	TMP_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-dist.XXXXXX"); \
 	trap 'rm -rf "$$TMP_DIR"' EXIT; \
 	SUBMISSION_ZIP="$$TMP_DIR/$(ZIP_NAME)"; \
 	NOTARY_JSON="$$TMP_DIR/notary-result.json"; \

@@ -95,7 +95,7 @@ enum UpdateLogic {
 
         // Prefer the canonical Makefile artifact name; fall back to the only
         // zip in the release. Refuse ambiguity rather than guessing.
-        let canonicalName = "ndi-bar-v\(version).zip"
+        let canonicalName = "sendit-v\(version).zip"
         let zipAssets = release.assets.filter { $0.name.hasSuffix(".zip") }
         let zipAsset: UpdateReleaseInfo.Asset?
         if let canonical = zipAssets.first(where: { $0.name == canonicalName }) {

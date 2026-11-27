@@ -5,7 +5,7 @@
 //   - The NDI SDK ships only dynamic libraries (no static linking allowed per
 //     the license), and the install path is well-known.
 //   - Loading dynamically keeps the Xcode project free of an Objective-C
-//     bridging header and lets ndi-bar build and launch on machines that
+//     bridging header and lets Sendit build and launch on machines that
 //     haven't installed the NDI SDK yet (it surfaces a proper error instead
 //     of failing at load time).
 //
@@ -82,7 +82,7 @@ final class NDILibrary: @unchecked Sendable {
             guard FileManager.default.fileExists(atPath: path) else { continue }
             if let h = dlopen(path, RTLD_NOW | RTLD_LOCAL) {
                 handle = h
-                NSLog("[ndi-bar] NDI library loaded from \(path)")
+                NSLog("[sendit] NDI library loaded from \(path)")
                 break
             }
         }
@@ -103,7 +103,7 @@ final class NDILibrary: @unchecked Sendable {
 
         isLoaded = true
         if let v = version() {
-            NSLog("[ndi-bar] \(v)")
+            NSLog("[sendit] \(v)")
         }
     }
 
