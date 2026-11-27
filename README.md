@@ -4,309 +4,160 @@
 
 # Sendit for NDI®
 
-Native macOS menubar app that shares any audio input on your Mac (a
-microphone, an audio interface, a virtual device) as an audio-only NDI® source
-on the LAN, so any other NDI-capable device on your network can listen to it.
-No OBS and no virtual audio driver required.
+**Share any audio input on your Mac with every NDI® receiver on your
+network.** Sendit is a small menu bar app: pick a microphone, an audio
+interface or a virtual audio device, click **Share Audio Source**, and it
+shows up as an audio-only NDI source in OBS, vMix, NDI Studio Monitor, NDI
+decoders and any other NDI receiver on your network.
 
-One menubar icon. One click to start sharing.
+No cables to run, no virtual audio drivers, no extra apps to configure.
 
-```
-🎙 2
-─────
-  ✓ Share Audio Source  ·  2 listeners
-      Input open: Elgato Wave:3
-─────
-  Audio Source
-    System Default
-  ✓ Elgato Wave:3
-    MacBook Pro Microphone
-─────
-  Settings…                   ⌘,
-  Check for Updates…
-─────
-  Quit Sendit                ⌘Q
-```
+## What it does
 
-The menubar icon is `dot.radiowaves.up.forward`, driven by its variable value:
+- **Shares one audio input over NDI.** Choose any input macOS sees: built-in
+  mic, USB microphones and interfaces, AirPods, your iPhone, or virtual
+  devices like Loopback and BlackHole.
+- **Opens the input only while someone listens.** The source stays visible on
+  the network, but the microphone only turns on, orange indicator included,
+  while at least one receiver is connected.
+- **Can be always available.** Open it at login and start sharing
+  automatically, so the source is there whenever you need it.
+- **Switches inputs without dropping receivers.** Change the input while
+  sharing and connected receivers stay connected.
+- **Shows who's listening.** The menu bar shows how many receivers are
+  connected, and the icon animates while audio is flowing.
+- **Keeps itself up to date** from GitHub releases.
+- **Asks for one permission only:** microphone access.
 
-| State | Icon |
-|---|---|
-| NDI runtime missing | `exclamationmark.triangle` |
-| Not sharing / error | dot only (0%) |
-| Shared, nobody connected | all waves lit (100%) |
-| Shared, at least one receiver | waves ramp 0 → 100% in a loop |
+## Who it's for
 
-With **Reduce Motion** enabled, the listened-to state holds at 100% instead
-of animating. While the source is available, the connection count appears
-next to the icon, including `0`.
+- **Streamers and video producers** who want a Mac's microphone in OBS, vMix
+  or Wirecast running on another machine.
+- **Studios and venues** that need a talkback or room mic on the NDI network,
+  with no extra hardware.
+- **Anyone with a good mic on one Mac** who wants to use it from other
+  devices on the same network.
 
-The count is NDI's own connection count (`NDIlib_send_get_no_connections`,
-polled every 250 ms). It counts connections, not apps or people, and some
-receivers open more than one: NDI Video Monitor, for example, opens two, so a
-single Video Monitor window shows as `2`.
+## Install
 
-## Always-on sharing and privacy
+1. **Download the latest release** from
+   [GitHub Releases](https://github.com/habovh/ndi-sendit/releases/latest)
+   (`sendit-v<version>.zip`).
+2. **Unzip it and move Sendit.app to your Applications folder**, then open it.
+   Releases are signed with a Developer ID and notarized by Apple, so it
+   opens without warnings.
+3. **Install the free NDI runtime** if you don't already have it, from
+   [NDI Tools](https://ndi.video/tools/). The NDI SDK works too. Sendit's
+   welcome window tells you whether it's installed.
 
-For a "set and forget" setup, turn on **Settings → General**:
+Requires **macOS 14 Sonoma or later**. Sendit checks for updates once a day
+and can install them for you; turn that off in **Settings → Updates**.
 
-- **Open at login**: registers through `SMAppService`, so it also appears in
-  System Settings → General → Login Items.
-- **Start sharing when Sendit opens**: announces the source right after
-  launch.
+## Getting started
 
-**Settings → Audio source → Open input only while someone is listening** is
-on by default. The NDI source stays visible on the network the whole time,
-but Sendit opens the audio device only while at least one receiver is
-connected, and closes it 3 seconds after the last one disconnects. macOS's
-orange microphone indicator, and the input itself, are only active while
-someone is actually listening. The menu shows **Standby** or **Input open**
-under **Share Audio Source**. The trade-off: the first moment of audio after
-a receiver connects can be lost while the device opens. Turn the option off
-to keep the input open whenever the source is shared.
+On first launch a short welcome window checks the NDI runtime, offers to
+grant microphone access right away, and lets you turn on the always-on
+options. You can skip it and do all of this later.
 
-Any NDI client that connects counts as a listener, including monitoring
-tools that briefly connect to preview a source.
+1. Click the Sendit icon in the menu bar.
+2. Pick an input under **Audio Source** (or keep **System Default**).
+3. Click **Share Audio Source**.
 
-## First launch
+The source is announced as **Sendit**. Change it in **Settings → NDI source**,
+which also shows the exact name receivers will display: NDI puts your Mac's
+network name in front, for example `MY-MAC.LOCAL (Sendit)`.
 
-On first launch Sendit opens a short welcome window: what the app does, who
-made it, and a checklist:
+### Listening on another device
 
-- **NDI Runtime**: shows whether `libndi` was found, links to NDI Tools, and
-  has **Check Again** for after you install it.
-- **Microphone Access**: **Allow…** shows macOS's prompt right away, so it
-  doesn't interrupt your first share. If access was denied, the button opens
-  Privacy Settings instead.
-- Optional **Open at login** and **Start sharing when Sendit opens**.
-
-Nothing there is required. Closing the window is fine, and every item can be
-done later. Reopen it from **Settings → General → Show Welcome Guide…**, or
-from **Set Up NDI Runtime…** in the menu while the runtime is missing.
-
-## Permissions
-
-Sendit only asks for **Microphone** access (macOS's name for any audio
-input), the first time you start sharing. The prompt never comes from a
-receiver connecting. It does not use Screen Recording, Camera, or any other privacy
-permission. The hardened-runtime entitlements are limited to
-`com.apple.security.device.audio-input` plus
-`com.apple.security.cs.disable-library-validation` (needed to `dlopen` the
-user-installed `libndi.dylib`).
-
-If access was denied, the menu shows **Open Privacy Settings…**, which goes to
-System Settings → Privacy & Security → Microphone.
-
-## Requirements
-
-- macOS 14.0 or later
-- Xcode 16+ (Swift 5.10)
-- [NDI SDK for Apple](https://ndi.video/sdk) installed at
-  `/Library/NDI SDK for Apple/`. It's free from ndi.video.
-
-## Build & install
-
-```sh
-brew install xcodegen
-make gen        # generates Sendit.xcodeproj from project.yml
-make install    # Release-builds and copies Sendit.app into ~/Applications
-# or, for iterating:
-make run        # builds Debug and launches from DerivedData
-make kill       # stop the running menubar app
-```
-
-## Choosing an audio source
-
-The picker (in the menubar and in **Settings → Audio source**) lists
-`System Default` plus every input macOS sees: the built-in mic, USB mics and
-interfaces, AirPods, iPhone microphones, and virtual devices such as
-Loopback or BlackHole. The list refreshes when devices
-connect or disconnect. Your choice is remembered. If that device is later
-unplugged, Sendit keeps the selection visible as unavailable so you can
-plug it back in, switch to `System Default`, or pick another input.
-
-Switching the audio source (or the on-demand option) while sharing is
-seamless for receivers: the NDI source stays up and only the capture device
-behind it is swapped, so receivers hear a short gap but stay connected.
-Changing the **source name** renames the NDI source, which needs a new
-sender; receivers then have to select the source again. Audio is sent at the
-device's native sample rate and channel count, converted to NDI's planar
-Float32 format. A device switch may change either, and NDI carries both with
-every frame.
-
-### Source metadata
-
-The source name stays fixed so receivers never lose it. The actual input is
-published as NDI metadata instead. It is sent to receivers as they connect
-and pushed again to connected receivers whenever it changes:
-
-```xml
-<ndi_product long_name="Sendit audio sender" short_name="Sendit"
-             manufacturer="Jordan Becker" version="0.3.2" session="default"
-             model_name="Sendit" serial=""/>
-<sendit_audio_source name="Elgato Wave:3"/>
-```
-
-`<ndi_product>` is the standard element the NDI SDK uses to identify the
-sending product. NDI has no standard element for "which input is being
-captured", so `<sendit_audio_source>` is Sendit-specific. Receivers that
-don't know it ignore it, and most receivers don't display connection
-metadata at all.
-
-## Receiving the audio
-
-The source name defaults to `Sendit` and can be changed in **Settings → NDI
-source** (leave the field empty for the default). NDI always puts the Mac's
-network name in front of it, so receivers list it as, for example,
-`MY-MAC.LOCAL (Sendit)`. Settings shows the exact name for your Mac.
-
-- **Quick check:** in [NDI Tools](https://ndi.video/tools), open **NDI Studio
-  Monitor** (or Video Monitor) and pick the Sendit source. The video area
-  stays black because the source is audio-only. You should hear the mic and
-  see the audio meters move.
+- **Quick check:** open **NDI Studio Monitor** or **NDI Video Monitor** from
+  [NDI Tools](https://ndi.video/tools/) and pick the Sendit source. The
+  picture stays black because the source is audio-only, but you should hear
+  the input and see the audio meters move.
 - **OBS Studio:** install [DistroAV](https://github.com/DistroAV/DistroAV/releases)
-  and its NDI Runtime, then add an **NDI™ Source** and pick the Sendit entry.
-- Any other NDI receiver (vMix, Wirecast, TriCaster, Resolume, TouchDesigner,
-  NDI-enabled speakers/decoders, …) picks it up the same way.
+  and its NDI runtime, then add an **NDI™ Source** and pick Sendit.
+- **Anything else that receives NDI** (vMix, Wirecast, TriCaster, Resolume,
+  TouchDesigner, NDI audio decoders and speakers…) finds it the same way.
 
-### Troubleshooting discovery
+### Always on, privately
 
-- Confirm Sendit is sharing: the menubar icon should show lit radio waves
-  and **Share Audio Source** should have a checkmark.
-- Keep sender and receiver on the same LAN/subnet. NDI discovery doesn't
-  cross VLANs without an [NDI Discovery
-  Server](https://docs.ndi.video/tools/discovery-and-registration/ndi-discovery-service).
-- Check firewalls on both machines for local-network discovery and media
-  traffic.
+For a set-and-forget setup, turn on **Open at login** and **Start sharing when
+Sendit opens** in **Settings → General**.
 
-## Cutting a signed + notarized release
+**Open input only while someone is listening** (Settings → Audio source) is
+on by default: the input opens when the first receiver connects and closes a
+few seconds after the last one leaves. The menu shows **Standby** or
+**Input open** under **Share Audio Source**. The first moment of audio after a
+receiver connects can be cut while the input opens; turn the option off if
+you'd rather keep the input open the whole time you're sharing.
 
-For public GitHub releases (so other people get a silent-launch .app on any
-Mac without Gatekeeper warnings), you need a one-time Apple setup:
+### The menu bar icon
 
-1. Enroll in the Apple Developer Program ($99/yr).
-2. In Xcode → Settings → Accounts, sign in and create a **Developer ID
-   Application** certificate. Note your Team ID.
-3. Generate an app-specific password at <https://appleid.apple.com> →
-   Sign-In and Security → App-Specific Passwords.
-4. Store the notarytool credentials in the login keychain:
-   ```sh
-   TEAM_ID=ABCDE12345 make notary-login
-   ```
+The radio waves are lit while the source is shared, and animate while at least
+one receiver is connected. The number next to them is NDI's connection count.
+A warning triangle means the NDI runtime is missing.
 
-Then each release:
+## Troubleshooting
 
-```sh
-# Set MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.yml first.
-make gen
-TEAM_ID=ABCDE12345 make dist
-# produces the signed, notarized, and stapled v<X.Y.Z> artifacts:
-#   dist/sendit-v<X.Y.Z>.zip
-#   dist/sendit-v<X.Y.Z>.zip.sha256
+- **The source doesn't show up on the receiver.** Make sure **Share Audio
+  Source** is checked in the menu. Keep both devices on the same network and
+  subnet: NDI discovery doesn't cross VLANs without an
+  [NDI Discovery Server](https://docs.ndi.video/tools/discovery-and-registration/ndi-discovery-service).
+  Check that firewalls on both machines allow local network traffic.
+- **The listener count looks too high.** It counts NDI connections, not apps
+  or people, and some receivers open several: one NDI Video Monitor window
+  counts as 2. Monitoring tools that briefly preview a source count too.
+- **No sound, or "Microphone access denied".** Open the menu and choose
+  **Open Privacy Settings…**, then turn Sendit on under Privacy & Security →
+  Microphone.
+- **"NDI runtime not found".** Install [NDI Tools](https://ndi.video/tools/),
+  then click **Check Again** in the welcome window (Settings → General → Show
+  Welcome Guide…) or relaunch Sendit.
 
-# The checksum uses only the archive basename, so it verifies from a download
-# directory containing both files:
-(cd dist && shasum -a 256 -c sendit-v<X.Y.Z>.zip.sha256)
+## Privacy
 
-# Upload both files as a DRAFT release v<X.Y.Z> on habovh/ndi-sendit
-# (needs the GitHub CLI: brew install gh). Then review and publish the draft
-# on GitHub.
-make publish
-```
+Sendit only uses **microphone access**, macOS's permission for any audio
+input. It doesn't use Screen Recording, Camera or any other permission. Audio
+is only sent over NDI on your local network; Sendit has no accounts,
+analytics or servers. Its only internet access is the daily update check
+against GitHub, which you can turn off.
 
-### How updates reach users
+## For receivers and integrators
 
-Sendit checks `https://api.github.com/repos/habovh/ndi-sendit/releases/latest`
-once a day (toggle in Settings → Updates) and from **Check for Updates…**.
-Drafts and prereleases are ignored, so a release only goes out when you
-publish it. An update installs only if all of these hold:
+- The source is audio-only. Audio goes out at the input's native sample rate
+  and channel count as planar 32-bit float. Switching inputs can change
+  either; NDI sends both with every frame.
+- Sendit attaches NDI metadata identifying the app and the current input. It
+  goes to receivers when they connect and again whenever the input changes:
 
-- the release tag (`v<X.Y.Z>`) is newer than the running version
-- the asset is named `sendit-v<X.Y.Z>.zip`, and matches
-  `sendit-v<X.Y.Z>.zip.sha256` when present
-- the app passes `codesign --verify --deep --strict`, has the same bundle
-  identifier, and its version equals the tag
-- it is signed by the same Developer ID team as the running app (a local
-  ad-hoc build accepts any Developer ID team)
+  ```xml
+  <ndi_product long_name="Sendit audio sender" short_name="Sendit"
+               manufacturer="Jordan Becker" version="…" session="default"
+               model_name="Sendit" serial=""/>
+  <sendit_audio_source name="Elgato Wave:3"/>
+  ```
 
-`make sign` stops after a clean universal Developer-ID build and strict
-signature verification. `make dist` additionally checks the notary keychain
-profile, submits a temporary archive, requires an `Accepted` result, staples
-and validates the app, and creates the final archive and checksum. It does not
-install the app, reset TCC, bundle the NDI runtime, tag or push git, or publish
-a GitHub release. Review the artifacts before doing those repository-hosting
-steps separately. Set `DEVELOPER_DIR` in the invoking environment when a
-specific stable Xcode installation is required.
+  `<ndi_product>` is the NDI SDK's standard product element.
+  `<sendit_audio_source>` is Sendit's own, since NDI has no standard element
+  for the captured input.
 
-The ordinary `make build`, `make release`, `make run`, and `make install`
-flows do not require release credentials and remain ad-hoc signed for local
-development.
+## Building from source
 
-## Microphone permission during development
-
-Sendit is ad-hoc signed during local development (`CODE_SIGN_IDENTITY: "-"`).
-Every rebuild changes the binary's `cdhash`, and TCC can bind grants to that
-hash, so a previous grant may no longer apply to the new build. `make install`
-resets the Microphone grant right before launching the new build, so macOS
-asks again the first time you click **Share Audio Source**.
-
-If things ever get stuck, reset manually:
-
-```sh
-make reset-tcc
-open ~/Applications/Sendit.app
-```
-
-A Developer ID signature (via `make dist`) makes TCC bind to the Team ID, so
-this isn't needed for distributed builds.
-
-## Known limitations
-
-- Live NDI discovery and playback still need validation on representative
-  sender/receiver systems. No latency benchmarks are claimed.
-- The shutdown watchdog bounds quit time but deliberately avoids unsafe NDI
-  destruction/unloading when capture teardown has not completed.
-- The dynamic loader trusts NDI libraries found in the documented local SDK
-  installation paths. `libndi.dylib` is never bundled with Sendit.
-
-## Architecture
-
-```
-AVCaptureDevice (selected audio input)
-        │
-AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32)
-                                 │
-                       AudioStreamer ─► NDISender.sendAudio
-                                 │
-                       dlopen'd libndi.dylib
-                                 │
-                          NDI on the LAN
-```
-
-- `NDILibrary`: `dlopen`/`dlsym` the NDI SDK at runtime. There's no bridging
-  header and no static linking (NDI's license forbids static linking anyway).
-- `NDISender`: RAII wrapper around one `NDIlib_send_instance_t`. It sends
-  audio only and has video clocking disabled.
-- `AudioStreamer`: owns an `AVCaptureSession` + an `NDISender`, and pumps
-  input audio into NDI from a dedicated serial queue, and reports listener
-  count changes.
-- `StreamingController`: `@MainActor` orchestrator published to SwiftUI and
-  the status-bar menu.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, debugging, the
+architecture and how releases are made.
 
 ## NDI® attribution
 
-NDI® is a registered trademark of Vizrt NDI AB. This project is an
-independent implementation and is not affiliated with or endorsed by Vizrt
-NDI AB. If you distribute this app, include a visible link to
-<https://ndi.video> near any NDI-related UI as required by the NDI SDK
-License Agreement.
+NDI® is a registered trademark of Vizrt NDI AB. Sendit is independent
+software and is not affiliated with or endorsed by Vizrt NDI AB. Learn more
+about NDI at <https://ndi.video>. Sendit does not include the NDI runtime;
+install it from NDI.
 
 ## Credits
 
 Sendit is made by Jordan Becker. It started as a fork of
-[ndi-bar](https://github.com/R44VC0RP/ndi-bar) by Ryan Vogel, a menubar NDI
-screen sender, and was stripped down and reworked into an audio-only app.
+[ndi-bar](https://github.com/R44VC0RP/ndi-bar) by Ryan Vogel, a menu bar NDI
+screen sender, and was reworked into an audio-only app.
 
 ## License
 
-MIT (see LICENSE).
+MIT, see [LICENSE](LICENSE).

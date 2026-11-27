@@ -23,6 +23,9 @@
 - `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
   `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
   original on purpose: SF Symbols must not be used in app icons.
+- `README.md` — end-user facing (what Sendit is, install, usage). Keep
+  developer details in `CONTRIBUTING.md` (build, debug, architecture,
+  releases).
 - `Makefile` — `make gen | open | build | release | run | clean`.
 
 ## Tooling / Environment
