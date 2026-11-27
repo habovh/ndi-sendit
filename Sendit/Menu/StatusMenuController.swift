@@ -38,6 +38,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let controller: StreamingController
     private let updates: UpdateController
     private let openSettings: () -> Void
+    private let openOnboarding: () -> Void
 
     private let statusItem: NSStatusItem
     private var cancellables = Set<AnyCancellable>()
@@ -48,10 +49,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     init(controller: StreamingController,
          updates: UpdateController,
-         openSettings: @escaping () -> Void) {
+         openSettings: @escaping () -> Void,
+         openOnboarding: @escaping () -> Void) {
         self.controller = controller
         self.updates = updates
         self.openSettings = openSettings
+        self.openOnboarding = openOnboarding
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
@@ -187,8 +190,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             menu.addItem(item)
 
             let install = NSMenuItem(
-                title: "Download NDI SDK…",
-                action: #selector(openNDIDownload),
+                title: "Set Up NDI Runtime…",
+                action: #selector(openOnboardingAction),
                 keyEquivalent: ""
             )
             install.target = self
@@ -380,10 +383,8 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         controller.selectAudioSource(id)
     }
 
-    @objc private func openNDIDownload() {
-        if let url = URL(string: "https://ndi.video/sdk") {
-            NSWorkspace.shared.open(url)
-        }
+    @objc private func openOnboardingAction() {
+        openOnboarding()
     }
 
     @objc private func openPrivacySettingsAction() {

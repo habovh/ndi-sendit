@@ -7,6 +7,7 @@ struct SettingsView: View {
     @ObservedObject var controller: StreamingController
     @ObservedObject var updates: UpdateController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
+    var showWelcome: () -> Void = {}
 
     var body: some View {
         let sourceSelection = Binding<String>(
@@ -40,6 +41,10 @@ struct SettingsView: View {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                Button("Show Welcome Guide…") {
+                    showWelcome()
                 }
             }
 

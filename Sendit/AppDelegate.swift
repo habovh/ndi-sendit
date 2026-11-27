@@ -6,8 +6,9 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let shutdownTimeoutSeconds = 10
+    private static let hasCompletedOnboardingKey = "hasCompletedOnboarding"
 
     let streamingController = StreamingController()
     let updateController = UpdateController()
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var menuController: StatusMenuController?
     private var settingsWindowController: NSWindowController?
+    private var onboardingWindowController: NSWindowController?
     private var terminationReplyGate = TerminationReplyGate()
     private var shutdownTask: Task<Void, Never>?
     private var shutdownWatchdogTask: Task<Void, Never>?
@@ -26,11 +28,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuController = StatusMenuController(
             controller: streamingController,
             updates: updateController,
-            openSettings: { [weak self] in self?.showSettings() }
+            openSettings: { [weak self] in self?.showSettings() },
+            openOnboarding: { [weak self] in self?.showOnboarding() }
         )
 
         Task { @MainActor in
             await streamingController.boot()
+            if !UserDefaults.standard.bool(forKey: Self.hasCompletedOnboardingKey) {
+                showOnboarding()
+            }
         }
         updateController.startAutomaticChecks()
 
@@ -99,7 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(rootView: SettingsView(
             controller: streamingController,
             updates: updateController,
-            launchAtLogin: launchAtLoginController
+            launchAtLogin: launchAtLoginController,
+            showWelcome: { [weak self] in self?.showOnboarding() }
         ))
         let window = NSWindow(contentViewController: hosting)
         window.title = "Sendit Settings"
@@ -112,5 +119,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.settingsWindowController = wc
         wc.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: Onboarding window
+
+    func showOnboarding() {
+        if let wc = onboardingWindowController {
+            wc.window?.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let hosting = NSHostingController(rootView: OnboardingView(
+            controller: streamingController,
+            launchAtLogin: launchAtLoginController,
+            onFinish: { [weak self] in self?.onboardingWindowController?.close() }
+        ))
+        let window = NSWindow(contentViewController: hosting)
+        window.title = "Welcome to Sendit"
+        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+
+        let wc = NSWindowController(window: window)
+        onboardingWindowController = wc
+        wc.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window === onboardingWindowController?.window else { return }
+        // Closing counts as done either way: everything on the checklist can
+        // also be handled later from the menu or Settings.
+        UserDefaults.standard.set(true, forKey: Self.hasCompletedOnboardingKey)
+        onboardingWindowController = nil
     }
 }

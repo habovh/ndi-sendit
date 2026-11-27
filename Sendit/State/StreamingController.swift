@@ -157,6 +157,19 @@ final class StreamingController: ObservableObject {
     // MARK: Bootstrap
 
     func boot() async {
+        loadNDIRuntime()
+        refreshPermissionState()
+        refreshAudioSources()
+
+        if startsSharingOnLaunch, ndiReady, !microphonePermissionDenied {
+            await start()
+        }
+    }
+
+    /// Loads libndi if it isn't loaded yet. Safe to call again after the
+    /// user installs the runtime (onboarding's "Check Again").
+    func loadNDIRuntime() {
+        guard !ndiReady else { return }
         do {
             try NDILibrary.shared.load()
             ndiReady = true
@@ -166,12 +179,17 @@ final class StreamingController: ObservableObject {
             lastError = error.localizedDescription
             NSLog("[sendit] NDI load failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Shows macOS's microphone prompt if access was never decided.
+    func requestMicrophoneAccess() async {
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else {
+            refreshPermissionState()
+            return
+        }
+        _ = await AVCaptureDevice.requestAudioAccess()
         refreshPermissionState()
         refreshAudioSources()
-
-        if startsSharingOnLaunch, ndiReady, !microphonePermissionDenied {
-            await start()
-        }
     }
 
     /// Re-query TCC. Call when the menu opens or the app becomes active,

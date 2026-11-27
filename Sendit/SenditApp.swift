@@ -13,7 +13,8 @@ struct SenditApp: App {
             SettingsView(
                 controller: appDelegate.streamingController,
                 updates: appDelegate.updateController,
-                launchAtLogin: appDelegate.launchAtLoginController
+                launchAtLogin: appDelegate.launchAtLoginController,
+                showWelcome: { appDelegate.showOnboarding() }
             )
         }
     }

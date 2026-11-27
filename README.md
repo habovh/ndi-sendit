@@ -63,6 +63,22 @@ to keep the input open whenever the source is shared.
 Any NDI client that connects counts as a listener, including monitoring
 tools that briefly connect to preview a source.
 
+## First launch
+
+On first launch Sendit opens a short welcome window: what the app does, who
+made it, and a checklist:
+
+- **NDI Runtime**: shows whether `libndi` was found, links to NDI Tools, and
+  has **Check Again** for after you install it.
+- **Microphone Access**: **Allow…** shows macOS's prompt right away, so it
+  doesn't interrupt your first share. If access was denied, the button opens
+  Privacy Settings instead.
+- Optional **Open at login** and **Start sharing when Sendit opens**.
+
+Nothing there is required. Closing the window is fine, and every item can be
+done later. Reopen it from **Settings → General → Show Welcome Guide…**, or
+from **Set Up NDI Runtime…** in the menu while the runtime is missing.
+
 ## Permissions
 
 Sendit only asks for **Microphone** access (macOS's name for any audio

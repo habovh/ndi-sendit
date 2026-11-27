@@ -16,7 +16,9 @@
   - `State/` — `StreamingController` (the @MainActor ObservableObject).
   - `Update/` — self-updater (GitHub Releases check, verified in-place install).
   - `Menu/` — NSStatusItem/NSMenu controller.
-  - `UI/` — SwiftUI Settings view.
+  - `UI/` — SwiftUI Settings view and first-launch `OnboardingView`
+    (shown once, gated by the `hasCompletedOnboarding` default in AppDelegate;
+    closing the window counts as completed).
 - `SenditTests/` — updater logic unit tests.
 - `Makefile` — `make gen | open | build | release | run | clean`.
 
