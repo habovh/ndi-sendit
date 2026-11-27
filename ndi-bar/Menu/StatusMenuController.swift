@@ -20,6 +20,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         /// At least one receiver connected: loop through every level.
         static let listenedFrames: [Double] = [0, 0.25, 0.5, 0.75, 1.0]
         static let frameInterval: TimeInterval = 0.25
+        /// The glyph is a compact square, so at the default 14 pt its ink is
+        /// only ~11 pt and looks small next to wide extras like Wi-Fi. 15 pt
+        /// at large scale gives ~15 pt of ink in a 19 pt image, which still
+        /// fits the 22 pt menu bar.
+        static var configuration: NSImage.SymbolConfiguration {
+            NSImage.SymbolConfiguration(pointSize: 15, weight: .regular, scale: .large)
+        }
     }
 
     private enum IconState: Equatable {
@@ -149,12 +156,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
     private func iconImage(value: Double) -> NSImage? {
         if let cached = iconImages[value] { return cached }
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
         guard let image = NSImage(
             systemSymbolName: Icon.symbolName,
             variableValue: value,
             accessibilityDescription: nil
-        )?.withSymbolConfiguration(config) else { return nil }
+        )?.withSymbolConfiguration(Icon.configuration) else { return nil }
         image.isTemplate = true
         iconImages[value] = image
         return image
