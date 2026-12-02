@@ -41,9 +41,7 @@
   - Monitorit uses no microphone: no audio-input entitlement, no
     `NSMicrophoneUsageDescription`. It declares
     `NSLocalNetworkUsageDescription` for NDI discovery.
-  - Its updater isn't wired up yet: both apps would share one GitHub repo,
-    and `releases/latest` can only point at one app's release. Decide
-    per-app tags (or a separate repo) before adding it.
+  - Releases share the repo with Sendit, tagged `monitorit-v<X.Y.Z>`.
 - `Shared/` — `SharedKit` Swift package (`Package.swift`, tools 5.10, macOS 14,
   strict concurrency on), code both apps use:
   - `Sources/SharedKit/NDI/` — runtime loader, C-struct mirrors, `NDISender`,
@@ -54,7 +52,10 @@
     resolved with `try?` (`NDILibrary.supportsReceiving`), so a runtime
     without them never breaks Sendit.
   - `Sources/SharedKit/Update/` — self-updater, configured per app with
-    `UpdateConfiguration` (repository, asset prefix, product name).
+    `UpdateConfiguration` (repository, asset prefix, product name). Both
+    apps share one repository: each reads the release list and keeps only
+    tags `<assetPrefix>-v<X.Y.Z>` with the exact asset
+    `<assetPrefix>-v<X.Y.Z>.zip`. Never switch back to `releases/latest`.
   - `Sources/SharedKit/Lifecycle/` — termination gate,
     `LaunchAtLoginController` (SMAppService).
   - `Sources/SharedKit/Audio/` — `JitterBuffer` (+ internal
@@ -73,7 +74,10 @@
   releases).
 - `Makefile` — `make gen | open | build | release | run | clean`. Targets act
   on Sendit; pass `SCHEME=Monitorit` to build/run/install/kill Monitorit.
-  Release tooling (`sign`, `dist`, `publish`) is Sendit-only for now.
+  Release tooling (`sign`, `dist`, `publish`) takes `SCHEME` too: versions
+  come from the app's target block in `project.yml`, output goes to
+  `dist/<app>/`, tags are `<app>-v<X.Y.Z>`, and `make sign` applies per-app
+  entitlement/usage rules (see `REQUIRED_ENTITLEMENTS`).
 
 ## Tooling / Environment
 - Xcode 16+ required (Swift 5.10, macOS 14+ deployment target).
@@ -177,13 +181,13 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   prefixes messages with the host app's name (`[sendit]`).
 - `UpdateController` (@MainActor, owned by AppDelegate, created with
   Sendit's `UpdateConfiguration`) self-updates the app:
-  checks `releases/latest` for repo `habovh/ndi-sendit` daily and on demand,
+  checks the release list of repo `habovh/ndi-sendit-monitorit` daily and on demand,
   then downloads the release zip, verifies sha256 + `codesign --verify` +
   Team ID match (ad-hoc dev builds accept any Developer ID team), swaps the
   bundle via same-volume renames, and relaunches after graceful termination.
   Pure logic lives in `UpdateModels.swift` and is covered by unit tests.
-  Release asset names must stay `sendit-v<X.Y.Z>.zip` (+ `.zip.sha256`) —
-  the updater resolves them by that convention.
+  Release tags and asset names must stay `<app>-v<X.Y.Z>` (+ `.zip`,
+  `.zip.sha256`) — the updater resolves them by that convention.
 - `NDILibrary` is a singleton that dlopen's libndi.dylib. All NDI C entry
   points are resolved via `dlsym` and stored as `@convention(c)` function
   pointers in `Shared/Sources/SharedKit/NDI/NDITypes.swift`. Do not

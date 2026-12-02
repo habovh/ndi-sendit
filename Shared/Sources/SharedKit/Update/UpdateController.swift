@@ -101,7 +101,7 @@ public final class UpdateController: ObservableObject {
         if userInitiated { phase = .checking }
 
         do {
-            let release = try await fetchLatestRelease()
+            let releases = try await fetchReleases()
             lastCheckDate = Date()
             UserDefaults.standard.set(lastCheckDate, forKey: Keys.lastUpdateCheckDate)
 
@@ -109,8 +109,8 @@ public final class UpdateController: ObservableObject {
                 phase = .failed("Current version \"\(currentVersionString)\" is not comparable.")
                 return
             }
-            if let update = UpdateLogic.availableUpdate(
-                from: release,
+            if let update = UpdateLogic.newestUpdate(
+                from: releases,
                 currentVersion: currentVersion,
                 configuration: configuration
             ) {
@@ -128,8 +128,11 @@ public final class UpdateController: ObservableObject {
         }
     }
 
-    private func fetchLatestRelease() async throws -> UpdateReleaseInfo {
-        guard let url = URL(string: "https://api.github.com/repos/\(configuration.repository)/releases/latest") else {
+    /// Recent releases, newest first. `releases/latest` can't be used: it
+    /// returns one release for the whole repository, which may belong to
+    /// the other app.
+    private func fetchReleases() async throws -> [UpdateReleaseInfo] {
+        guard let url = URL(string: "https://api.github.com/repos/\(configuration.repository)/releases?per_page=50") else {
             throw UpdateError.internalFailure("invalid releases URL")
         }
         var request = URLRequest(url: url)
@@ -142,7 +145,7 @@ public final class UpdateController: ObservableObject {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
             throw UpdateError.network("GitHub API returned HTTP \(code).")
         }
-        return try JSONDecoder().decode(UpdateReleaseInfo.self, from: data)
+        return try JSONDecoder().decode([UpdateReleaseInfo].self, from: data)
     }
 
     private var userAgent: String {

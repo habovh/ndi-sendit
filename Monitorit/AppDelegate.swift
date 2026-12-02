@@ -12,6 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let hasCompletedOnboardingKey = "hasCompletedOnboarding"
 
     let monitorController = MonitorController()
+    let updateController = UpdateController(configuration: UpdateConfiguration(
+        repository: "habovh/ndi-sendit-monitorit",
+        // Releases are tagged monitorit-v<X.Y.Z> and ship
+        // monitorit-v<X.Y.Z>.zip (make dist SCHEME=Monitorit).
+        assetPrefix: "monitorit",
+        productName: "Monitorit"
+    ))
     let launchAtLoginController = LaunchAtLoginController()
 
     private var menuController: StatusMenuController?
@@ -27,11 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         menuController = StatusMenuController(
             controller: monitorController,
+            updates: updateController,
             openSettings: { [weak self] in self?.showSettings() },
             openOnboarding: { [weak self] in self?.showOnboarding() }
         )
 
         monitorController.boot()
+        updateController.startAutomaticChecks()
         if !UserDefaults.standard.bool(forKey: Self.hasCompletedOnboardingKey) {
             showOnboarding()
         }
@@ -91,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let hosting = NSHostingController(rootView: SettingsView(
             controller: monitorController,
+            updates: updateController,
             launchAtLogin: launchAtLoginController,
             showWelcome: { [weak self] in self?.showOnboarding() }
         ))

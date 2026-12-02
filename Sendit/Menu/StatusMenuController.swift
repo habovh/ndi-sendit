@@ -51,6 +51,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private let openOnboarding: () -> Void
 
     private let statusItem: NSStatusItem
+    private lazy var updateItems = UpdateMenuItems(updates: updates)
     private var cancellables = Set<AnyCancellable>()
     private var iconImages: [Double: NSImage] = [:]
     private var iconState: IconState?
@@ -351,43 +352,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func addUpdateItem(to menu: NSMenu) {
-        switch updates.phase {
-        case .available(let update):
-            let item = NSMenuItem(
-                title: "Install Update \(update.tagName)…",
-                action: #selector(installUpdateAction),
-                keyEquivalent: ""
-            )
-            item.target = self
-            menu.addItem(item)
-        case .installing(let status):
-            let item = NSMenuItem(title: status, action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-        case .checking:
-            let item = NSMenuItem(title: "Checking for Updates…", action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            menu.addItem(item)
-        case .idle, .upToDate, .failed:
-            let item = NSMenuItem(
-                title: "Check for Updates…",
-                action: #selector(checkForUpdatesAction),
-                keyEquivalent: ""
-            )
-            item.target = self
-            menu.addItem(item)
-        }
+        menu.addItem(updateItems.makeItem())
     }
 
     // MARK: Actions
-
-    @objc private func checkForUpdatesAction() {
-        Task { await updates.checkForUpdates(userInitiated: true) }
-    }
-
-    @objc private func installUpdateAction() {
-        updates.installAvailableUpdate()
-    }
 
     @objc private func toggleStreamingAction() {
         controller.toggleStreaming()

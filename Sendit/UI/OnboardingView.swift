@@ -14,7 +14,7 @@ struct OnboardingView: View {
 
     private static let ndiToolsURL = URL(string: "https://ndi.video/tools/")!
     private static let ndiSDKURL = URL(string: "https://ndi.video/sdk")!
-    private static let projectURL = URL(string: "https://github.com/habovh/ndi-sendit")!
+    private static let projectURL = URL(string: "https://github.com/habovh/ndi-sendit-monitorit")!
     private static let upstreamURL = URL(string: "https://github.com/R44VC0RP/ndi-bar")!
 
     var body: some View {

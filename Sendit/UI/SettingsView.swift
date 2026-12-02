@@ -111,30 +111,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Updates") {
-                Toggle("Check for updates automatically", isOn: $updates.automaticChecksEnabled)
-                    .help("Checks the GitHub releases feed once a day.")
-
-                HStack(spacing: 8) {
-                    Text(updateStatusText)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    switch updates.phase {
-                    case .available(let update):
-                        Button("Install \(update.tagName)") {
-                            updates.installAvailableUpdate()
-                        }
-                    case .checking, .installing:
-                        ProgressView()
-                            .controlSize(.small)
-                    case .idle, .upToDate, .failed:
-                        Button("Check Now") {
-                            Task { await updates.checkForUpdates(userInitiated: true) }
-                        }
-                    }
-                }
-            }
+            UpdatesSection(updates: updates)
 
             Section("NDI") {
                 HStack(spacing: 8) {
@@ -160,23 +137,6 @@ struct SettingsView: View {
             launchAtLogin.refresh()
             controller.refreshPermissionState()
             controller.refreshAudioSources()
-        }
-    }
-
-    private var updateStatusText: String {
-        switch updates.phase {
-        case .idle:
-            return "Version \(updates.currentVersionString)"
-        case .checking:
-            return "Checking for updates…"
-        case .upToDate:
-            return "Version \(updates.currentVersionString) — up to date"
-        case .available(let update):
-            return "Update available: \(update.tagName) (current \(updates.currentVersionString))"
-        case .installing(let status):
-            return status
-        case .failed(let message):
-            return message
         }
     }
 }

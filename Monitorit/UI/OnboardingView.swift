@@ -13,7 +13,7 @@ struct OnboardingView: View {
 
     private static let ndiToolsURL = URL(string: "https://ndi.video/tools/")!
     private static let ndiSDKURL = URL(string: "https://ndi.video/sdk")!
-    private static let projectURL = URL(string: "https://github.com/habovh/ndi-sendit")!
+    private static let projectURL = URL(string: "https://github.com/habovh/ndi-sendit-monitorit")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {

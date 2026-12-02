@@ -6,6 +6,7 @@ import SharedKit
 
 struct SettingsView: View {
     @ObservedObject var controller: MonitorController
+    @ObservedObject var updates: UpdateController
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     var showWelcome: () -> Void = {}
 
@@ -109,6 +110,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            UpdatesSection(updates: updates)
 
             Section("NDI") {
                 HStack(spacing: 8) {

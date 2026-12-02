@@ -12,6 +12,7 @@ struct MonitoritApp: App {
         Settings {
             SettingsView(
                 controller: appDelegate.monitorController,
+                updates: appDelegate.updateController,
                 launchAtLogin: appDelegate.launchAtLoginController,
                 showWelcome: { appDelegate.showOnboarding() }
             )

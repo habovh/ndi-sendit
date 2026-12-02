@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     let streamingController = StreamingController()
     let updateController = UpdateController(configuration: UpdateConfiguration(
-        repository: "habovh/ndi-sendit",
+        repository: "habovh/ndi-sendit-monitorit",
         // Must match the Makefile's ZIP_NAME (sendit-v<X.Y.Z>.zip).
         assetPrefix: "sendit",
         productName: "Sendit"

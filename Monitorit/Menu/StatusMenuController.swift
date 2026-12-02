@@ -24,18 +24,22 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private let controller: MonitorController
+    private let updates: UpdateController
     private let openSettings: () -> Void
     private let openOnboarding: () -> Void
 
     private let statusItem: NSStatusItem
+    private lazy var updateItems = UpdateMenuItems(updates: updates)
     private var cancellables = Set<AnyCancellable>()
     private var volumeView: VolumeMenuItemView?
     private var levelTimer: Timer?
 
     init(controller: MonitorController,
+         updates: UpdateController,
          openSettings: @escaping () -> Void,
          openOnboarding: @escaping () -> Void) {
         self.controller = controller
+        self.updates = updates
         self.openSettings = openSettings
         self.openOnboarding = openOnboarding
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -118,6 +122,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
         menu.addItem(makeOutputItem())
         menu.addItem(actionItem("Settings…", #selector(openSettingsAction), key: ","))
+        menu.addItem(updateItems.makeItem())
         menu.addItem(.separator())
         menu.addItem(actionItem("Quit Monitorit", #selector(quitApp), key: "q"))
     }

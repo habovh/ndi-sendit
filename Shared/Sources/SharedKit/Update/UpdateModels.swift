@@ -82,31 +82,37 @@ public struct AvailableUpdate: Equatable, Sendable {
 
 enum UpdateLogic {
 
-    /// Decides whether `release` is a newer, installable version than
-    /// `currentVersion`, and resolves its download assets.
+    /// Picks the newest installable update for this app from a list of
+    /// releases (which may include other apps' releases from the same repo).
+    static func newestUpdate(
+        from releases: [UpdateReleaseInfo],
+        currentVersion: SemanticVersion,
+        configuration: UpdateConfiguration
+    ) -> AvailableUpdate? {
+        releases
+            .compactMap { availableUpdate(from: $0, currentVersion: currentVersion, configuration: configuration) }
+            .max { $0.version < $1.version }
+    }
+
+    /// Decides whether `release` is one of this app's releases, newer than
+    /// `currentVersion` and installable, and resolves its download assets.
     static func availableUpdate(
         from release: UpdateReleaseInfo,
         currentVersion: SemanticVersion,
         configuration: UpdateConfiguration
     ) -> AvailableUpdate? {
         guard !release.draft, !release.prerelease else { return nil }
-        guard let version = SemanticVersion(release.tagName), version > currentVersion else {
+        guard let version = configuration.version(fromTag: release.tagName), version > currentVersion else {
             return nil
         }
 
-        // Prefer the canonical Makefile artifact name; fall back to the only
-        // zip in the release. Refuse ambiguity rather than guessing.
+        // Only the canonical `make dist` archive name is accepted: with
+        // several apps in one repository, "the only zip" could be another
+        // app's archive.
         let canonicalName = configuration.zipAssetName(for: version)
-        let zipAssets = release.assets.filter { $0.name.hasSuffix(".zip") }
-        let zipAsset: UpdateReleaseInfo.Asset?
-        if let canonical = zipAssets.first(where: { $0.name == canonicalName }) {
-            zipAsset = canonical
-        } else if zipAssets.count == 1 {
-            zipAsset = zipAssets.first
-        } else {
-            zipAsset = nil
+        guard let zipAsset = release.assets.first(where: { $0.name == canonicalName }) else {
+            return nil
         }
-        guard let zipAsset else { return nil }
 
         let checksumAsset = release.assets.first { $0.name == zipAsset.name + ".sha256" }
 

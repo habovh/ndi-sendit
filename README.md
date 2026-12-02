@@ -61,11 +61,26 @@ than that, these projects may suit you better:
   command-line tool, and works across networks such as Tailscale. Pick it if
   the receiving computer isn't an NDI receiver.
 
+## Monitorit, the listening side
+
+**Monitorit** is Sendit's sister app: a menu bar app that **plays the audio of
+an NDI source** on your Mac. Pick a source from the menu, click **Listen**, and
+it plays through your speakers, headphones or any output device, with its own
+volume slider, mute and level meter. It keeps listening across restarts and
+picks the source back up when it reappears on the network.
+
+Use it to hear a Sendit microphone on another Mac, monitor a studio feed, or
+listen to any NDI source without opening a full video app. It doesn't need
+microphone access. Monitorit is installed the same way as Sendit; its
+releases are tagged `monitorit-v<version>`.
+
 ## Install
 
-1. **Download the latest release** from
-   [GitHub Releases](https://github.com/habovh/ndi-sendit/releases/latest)
-   (`sendit-v<version>.zip`).
+1. **Download the newest Sendit release** from
+   [GitHub Releases](https://github.com/habovh/ndi-sendit-monitorit/releases): look
+   for a release tagged `sendit-v<version>` and download
+   `sendit-v<version>.zip`. (The same page also lists Monitorit releases,
+   tagged `monitorit-v<version>`.)
 2. **Unzip it and move Sendit.app to your Applications folder**, then open it.
    Releases are signed with a Developer ID and notarized by Apple, so it
    opens without warnings.
@@ -74,7 +89,8 @@ than that, these projects may suit you better:
    welcome window tells you whether it's installed.
 
 Requires **macOS 14 Sonoma or later**. Sendit checks for updates once a day
-and can install them for you; turn that off in **Settings → Updates**.
+and can install them for you; turn that off in **Settings → Updates**. Each
+app only installs its own releases.
 
 ## Getting started
 
@@ -96,6 +112,8 @@ network name in front, for example `MY-MAC.LOCAL (Sendit)`.
   [NDI Tools](https://ndi.video/tools/) and pick the Sendit source. The
   picture stays black because the source is audio-only, but you should hear
   the input and see the audio meters move.
+- **Another Mac:** install [Monitorit](#monitorit-the-listening-side), pick
+  the Sendit source and click **Listen**.
 - **OBS Studio:** install [DistroAV](https://github.com/DistroAV/DistroAV/releases)
   and its NDI runtime, then add an **NDI™ Source** and pick Sendit.
 - **Anything else that receives NDI** (vMix, Wirecast, TriCaster, Resolume,

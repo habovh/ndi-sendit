@@ -198,10 +198,12 @@ whether the build and tests pass.
 
 ## Releases
 
-Releases are published on
-[GitHub Releases](https://github.com/habovh/ndi-sendit/releases), signed with
+Both apps are released from this repository on
+[GitHub Releases](https://github.com/habovh/ndi-sendit-monitorit/releases), signed with
 a Developer ID and notarized, so users can open them without Gatekeeper
-warnings.
+warnings. Each app is versioned and released on its own: tags are
+`sendit-v<X.Y.Z>` and `monitorit-v<X.Y.Z>`, and the archives carry the same
+name. Every release target takes `SCHEME` (default `Sendit`).
 
 ### One-time setup
 
@@ -221,43 +223,55 @@ Never commit your Team ID to `project.yml`; pass it through the environment.
 ### Each release
 
 ```sh
-# 1. Bump MARKETING_VERSION (and CURRENT_PROJECT_VERSION) in project.yml.
+# 1. Bump MARKETING_VERSION (and CURRENT_PROJECT_VERSION) in the app's
+#    target block in project.yml.
 make gen
 
 # 2. Build, sign, notarize and staple:
-TEAM_ID=ABCDE12345 make dist
-#    -> dist/sendit-v<X.Y.Z>.zip and dist/sendit-v<X.Y.Z>.zip.sha256
+TEAM_ID=ABCDE12345 make dist                    # Sendit
+TEAM_ID=ABCDE12345 make dist SCHEME=Monitorit   # Monitorit
+#    -> dist/<app>/<app>-v<X.Y.Z>.zip and .zip.sha256
 
-# 3. Upload both as a DRAFT release v<X.Y.Z> on habovh/ndi-sendit:
-make publish
+# 3. Upload as a DRAFT release tagged <app>-v<X.Y.Z> on habovh/ndi-sendit-monitorit:
+make publish                    # or: make publish SCHEME=Monitorit
 
 # 4. Review the draft on GitHub and publish it.
 ```
 
 `make sign` stops after a clean universal Developer ID build and checks:
-signature, hardened runtime, Team ID, entitlements (audio input yes, camera
-no), the microphone usage description, the version and that no local paths
-leak into the binary. `make dist` then notarizes, staples, re-verifies and
+signature, hardened runtime, Team ID, the version, that no local paths leak
+into the binary, and the app's own entitlement and privacy rules:
+
+| App | Must have | Must not have | Usage description |
+|---|---|---|---|
+| Sendit | audio input | camera | `NSMicrophoneUsageDescription` |
+| Monitorit | — | audio input, camera | `NSLocalNetworkUsageDescription` |
+
+A new app needs its own row near `REQUIRED_ENTITLEMENTS` in the Makefile;
+`make sign` refuses unknown schemes. `make dist` then notarizes, staples, re-verifies and
 writes the archive and checksum. `make publish` re-verifies the checksum and
 the archived app's version before uploading. None of them tag, push or
 publish anything on their own.
 
 ### How updates reach users
 
-The app checks
-`https://api.github.com/repos/habovh/ndi-sendit/releases/latest` daily (if
-enabled) and from **Check for Updates…**. Drafts and prereleases are ignored,
-so nothing goes out until you publish. An update installs only if:
+Each app reads the repository's recent releases
+(`https://api.github.com/repos/habovh/ndi-sendit-monitorit/releases`) daily, if
+enabled, and from **Check for Updates…**, and keeps only its own: published,
+not a prerelease, tagged with its prefix. `releases/latest` isn't used
+because it returns one release for the whole repository, which may be the
+other app's. Nothing goes out until you publish a draft. An update installs
+only if:
 
-- the tag `v<X.Y.Z>` is newer than the running version;
-- the asset is named `sendit-v<X.Y.Z>.zip` and matches
-  `sendit-v<X.Y.Z>.zip.sha256` when present;
+- the tag `<app>-v<X.Y.Z>` is newer than the running version;
+- the release has the asset `<app>-v<X.Y.Z>.zip` (no other name is
+  accepted) and it matches `<app>-v<X.Y.Z>.zip.sha256` when present;
 - the app passes `codesign --verify --deep --strict`, has the same bundle
   identifier, and its version equals the tag;
 - it is signed by the same Developer ID team as the running app (a local
   ad-hoc build accepts any Developer ID team).
 
-Keep the asset names unchanged: the updater finds them by that pattern.
+Keep tag and asset names unchanged: the updater finds them by that pattern.
 
 ## Known limitations
 

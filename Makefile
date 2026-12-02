@@ -9,10 +9,13 @@ SHELL := /bin/bash
 FAIL_FAST := set -eu -o pipefail
 
 PROJECT       := Sendit.xcodeproj
-# App to build/run/install: Sendit (default) or Monitorit, e.g.
+# App to build/run/install/release: Sendit (default) or Monitorit, e.g.
 #   make run SCHEME=Monitorit
-# Release tooling (sign/dist/publish) currently targets Sendit only.
+#   TEAM_ID=ABCDE12345 make dist SCHEME=Monitorit
 SCHEME        ?= Sendit
+# Lowercase app name: release tags and assets are <prefix>-v<X.Y.Z>, the
+# convention each app's updater (UpdateConfiguration.assetPrefix) expects.
+APP_PREFIX    := $(shell printf '%s' '$(SCHEME)' | tr '[:upper:]' '[:lower:]')
 CONFIGURATION ?= Debug
 DESTINATION   := platform=macOS
 INSTALL_DIR   ?= $(HOME)/Applications
@@ -23,31 +26,49 @@ INSTALL_DIR   ?= $(HOME)/Applications
 TEAM_ID             ?=
 NOTARY_PROFILE      ?= SENDIT_NOTARY
 # GitHub repository the in-app updater reads (UpdateController.repository).
-RELEASE_REPO        ?= habovh/ndi-sendit
+RELEASE_REPO        ?= habovh/ndi-sendit-monitorit
 SIGN_IDENTITY       ?= Developer ID Application
-DIST_DIR            := dist
-RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData
+DIST_DIR            := dist/$(APP_PREFIX)
+RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData-$(SCHEME)
 SIGNED_APP          := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(SCHEME).app
 
 # project.yml is the version source of truth. Command-line/environment VERSION
 # overrides are intentionally ignored so artifact names cannot drift from the
 # app metadata being built.
-override VERSION := $(strip $(shell awk '/^[[:space:]]*MARKETING_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
-override BUILD_NUMBER := $(strip $(shell awk '/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
+# Each app's versions live in its own target block in project.yml; read the
+# first value after the "  <SCHEME>:" target header.
+override VERSION := $(strip $(shell awk -v target='$(SCHEME)' '$$0 == "  " target ":" { inside=1; next } inside && /^  [A-Za-z]/ { inside=0 } inside && /^[[:space:]]*MARKETING_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
+override BUILD_NUMBER := $(strip $(shell awk -v target='$(SCHEME)' '$$0 == "  " target ":" { inside=1; next } inside && /^  [A-Za-z]/ { inside=0 } inside && /^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
 VERSION_IS_VALID := $(shell printf '%s\n' '$(VERSION)' | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$$' && printf yes)
 BUILD_IS_VALID := $(shell printf '%s\n' '$(BUILD_NUMBER)' | grep -Eq '^[1-9][0-9]*$$' && printf yes)
 
 ifeq ($(VERSION_IS_VALID),)
-$(error project.yml MARKETING_VERSION is missing or invalid; expected X.Y.Z)
+$(error project.yml MARKETING_VERSION for target $(SCHEME) is missing or invalid; expected X.Y.Z)
 endif
 ifeq ($(BUILD_IS_VALID),)
-$(error project.yml CURRENT_PROJECT_VERSION is missing or invalid; expected a positive integer)
+$(error project.yml CURRENT_PROJECT_VERSION for target $(SCHEME) is missing or invalid; expected a positive integer)
 endif
 
-ZIP_NAME      := sendit-v$(VERSION).zip
+RELEASE_TAG   := $(APP_PREFIX)-v$(VERSION)
+ZIP_NAME      := $(RELEASE_TAG).zip
 CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
+
+# Per-app release gate (make sign). Hardened-runtime builds silently lose
+# device access without the entitlement, and TCC kills an app that touches
+# a protected resource without its usage description.
+ifeq ($(SCHEME),Sendit)
+RELEASE_CHECKS_KNOWN   := yes
+REQUIRED_ENTITLEMENTS  := com.apple.security.device.audio-input
+FORBIDDEN_ENTITLEMENTS := com.apple.security.device.camera
+REQUIRED_USAGE_KEYS    := NSMicrophoneUsageDescription
+else ifeq ($(SCHEME),Monitorit)
+RELEASE_CHECKS_KNOWN   := yes
+REQUIRED_ENTITLEMENTS  :=
+FORBIDDEN_ENTITLEMENTS := com.apple.security.device.camera com.apple.security.device.audio-input
+REQUIRED_USAGE_KEYS    := NSLocalNetworkUsageDescription
+endif
 
 .PHONY: help icon gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist publish _release-path-gate
 
@@ -71,7 +92,8 @@ help:
 	@echo "  TEAM_ID=ABCDE12345 make notary-login - store notary credentials once"
 	@echo "  TEAM_ID=ABCDE12345 make sign         - clean Developer-ID build + verify"
 	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum"
-	@echo "  make publish                         - upload dist/ as a DRAFT GitHub release on $(RELEASE_REPO)"
+	@echo "  make publish                         - upload $(DIST_DIR)/ as DRAFT release $(RELEASE_TAG) on $(RELEASE_REPO)"
+	@echo "  add SCHEME=Monitorit to release Monitorit"
 	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
 
 icon:
@@ -269,6 +291,7 @@ _release-path-gate:
 # allowing Xcode to choose nondeterministically.
 sign: gen
 	@$(FAIL_FAST); \
+	[[ "$(RELEASE_CHECKS_KNOWN)" == yes ]] || { echo 'error: no release checks defined for SCHEME=$(SCHEME); add them near REQUIRED_ENTITLEMENTS in the Makefile' >&2; exit 1; }; \
 	if [[ -z "$(TEAM_ID)" ]]; then \
 		echo 'error: TEAM_ID is required. Usage: TEAM_ID=ABCDE12345 make sign' >&2; \
 		exit 1; \
@@ -287,7 +310,7 @@ sign: gen
 		exit 1; \
 	fi; \
 	CERT_SHA=$$1; \
-	echo "==> Clean Release build v$(VERSION) ($(BUILD_NUMBER)) for Team $(TEAM_ID)"; \
+	echo "==> Clean Release build of $(SCHEME) v$(VERSION) ($(BUILD_NUMBER)) for Team $(TEAM_ID)"; \
 	rm -rf "$(RELEASE_DERIVED_DATA)"; \
 	if command -v xcbeautify >/dev/null 2>&1; then \
 		xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration Release \
@@ -317,13 +340,17 @@ sign: gen
 	[[ "$$GET_TASK_ALLOW" != 'true' ]] || { echo 'error: distribution app contains com.apple.security.get-task-allow=true' >&2; exit 1; }; \
 	DISABLE_LIBRARY_VALIDATION=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.disable-library-validation' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
 	[[ "$$DISABLE_LIBRARY_VALIDATION" == 'true' ]] || { echo 'error: distribution app must contain com.apple.security.cs.disable-library-validation=true for dynamic libndi' >&2; exit 1; }; \
-	CAMERA_ENTITLEMENT=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.camera' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
-	[[ "$$CAMERA_ENTITLEMENT" != 'true' ]] || { echo 'error: audio-only app must not request com.apple.security.device.camera' >&2; exit 1; }; \
-	AUDIO_ENTITLEMENT=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.device.audio-input' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
-	[[ "$$AUDIO_ENTITLEMENT" == 'true' ]] || { echo 'error: hardened runtime app must contain com.apple.security.device.audio-input=true for microphone capture' >&2; exit 1; }; \
-	for USAGE_KEY in NSMicrophoneUsageDescription; do \
+	for ENTITLEMENT in $(REQUIRED_ENTITLEMENTS); do \
+		VALUE=$$(/usr/libexec/PlistBuddy -c "Print :$$ENTITLEMENT" "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
+		[[ "$$VALUE" == 'true' ]] || { echo "error: $(SCHEME) must contain $$ENTITLEMENT=true (hardened runtime denies the device silently otherwise)" >&2; exit 1; }; \
+	done; \
+	for ENTITLEMENT in $(FORBIDDEN_ENTITLEMENTS); do \
+		VALUE=$$(/usr/libexec/PlistBuddy -c "Print :$$ENTITLEMENT" "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
+		[[ "$$VALUE" != 'true' ]] || { echo "error: $(SCHEME) must not request $$ENTITLEMENT" >&2; exit 1; }; \
+	done; \
+	for USAGE_KEY in $(REQUIRED_USAGE_KEYS); do \
 		/usr/libexec/PlistBuddy -c "Print :$$USAGE_KEY" "$$APP/Contents/Info.plist" >/dev/null 2>&1 \
-			|| { echo "error: Info.plist is missing $$USAGE_KEY (TCC kills the app on first access without it)" >&2; exit 1; }; \
+			|| { echo "error: Info.plist is missing $$USAGE_KEY" >&2; exit 1; }; \
 	done; \
 	ACTUAL_VERSION=$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$$APP/Contents/Info.plist"); \
 	ACTUAL_BUILD=$$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$$APP/Contents/Info.plist"); \
@@ -388,9 +415,11 @@ dist: sign
 	echo "Checksum:        $(CHECKSUM_PATH)"
 
 # Uploads the artifacts produced by `make dist` as a DRAFT release tagged
-# v$(VERSION). The in-app updater reads releases/latest, which ignores drafts
-# and prereleases, so nothing reaches users until the draft is published by
-# hand on GitHub. Asset names must stay sendit-v<X.Y.Z>.zip (+ .sha256).
+# <app>-v<X.Y.Z> (e.g. sendit-v1.0.0, monitorit-v0.1.0). Each app's updater
+# reads the repository's release list and only considers published,
+# non-prerelease releases with its own tag prefix, so nothing reaches users
+# until the draft is published by hand on GitHub. Tag and asset names must
+# stay <app>-v<X.Y.Z> (+ .zip, .zip.sha256).
 publish:
 	@$(FAIL_FAST); \
 	command -v gh >/dev/null 2>&1 || { echo 'error: GitHub CLI missing — install it with brew install gh' >&2; exit 1; }; \
@@ -398,6 +427,6 @@ publish:
 	(cd "$(DIST_DIR)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
 	BUNDLED_VERSION=$$(unzip -p "$(ZIP_PATH)" "$(SCHEME).app/Contents/Info.plist" | plutil -extract CFBundleShortVersionString raw -o - -); \
 	[[ "$$BUNDLED_VERSION" == "$(VERSION)" ]] || { echo "error: archive contains version $$BUNDLED_VERSION, project.yml says $(VERSION)" >&2; exit 1; }; \
-	gh release create "v$(VERSION)" "$(ZIP_PATH)" "$(CHECKSUM_PATH)" \
-		--repo "$(RELEASE_REPO)" --title "Sendit $(VERSION)" --generate-notes --draft; \
-	echo "Draft release v$(VERSION) created on $(RELEASE_REPO). Review and publish it on GitHub."
+	gh release create "$(RELEASE_TAG)" "$(ZIP_PATH)" "$(CHECKSUM_PATH)" \
+		--repo "$(RELEASE_REPO)" --title "$(SCHEME) $(VERSION)" --generate-notes --draft; \
+	echo "Draft release $(RELEASE_TAG) created on $(RELEASE_REPO). Review and publish it on GitHub."
