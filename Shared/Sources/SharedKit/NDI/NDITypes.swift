@@ -26,6 +26,20 @@ let NDIlib_FourCC_audio_type_FLTP: UInt32 = NDI_FOURCC("F", "L", "T", "p")
 // Sentinel asking the SDK to synthesize a monotonic timecode
 let NDIlib_send_timecode_synthesize: Int64 = Int64.max
 
+// NDIlib_recv_bandwidth_e: receive audio only (no video decode/transfer).
+let NDIlib_recv_bandwidth_audio_only: Int32 = 10
+let NDIlib_recv_bandwidth_highest: Int32 = 100
+// NDIlib_recv_color_format_e: irrelevant for audio-only receivers.
+let NDIlib_recv_color_format_fastest: Int32 = 100
+
+// NDIlib_frame_type_e, as returned by NDIlib_recv_capture_v3.
+let NDIlib_frame_type_none: Int32 = 0
+let NDIlib_frame_type_video: Int32 = 1
+let NDIlib_frame_type_audio: Int32 = 2
+let NDIlib_frame_type_metadata: Int32 = 3
+let NDIlib_frame_type_error: Int32 = 4
+let NDIlib_frame_type_status_change: Int32 = 100
+
 // MARK: - C structs (Swift-layout matched)
 
 /// Mirrors `NDIlib_send_create_t`.
@@ -85,6 +99,29 @@ struct NDIlib_audio_frame_v3_t {
     }
 }
 
+/// Mirrors `NDIlib_source_t`. The second field is a union of
+/// `p_url_address` / `p_ip_address` in the SDK; both are `const char*`.
+struct NDIlib_source_t {
+    var p_ndi_name: UnsafePointer<CChar>?
+    var p_url_address: UnsafePointer<CChar>?
+}
+
+/// Mirrors `NDIlib_find_create_t`.
+struct NDIlib_find_create_t {
+    var show_local_sources: Bool
+    var p_groups: UnsafePointer<CChar>?
+    var p_extra_ips: UnsafePointer<CChar>?
+}
+
+/// Mirrors `NDIlib_recv_create_v3_t`. Both enums are 32-bit in the SDK.
+struct NDIlib_recv_create_v3_t {
+    var source_to_connect_to: NDIlib_source_t
+    var color_format: Int32
+    var bandwidth: Int32
+    var allow_video_fields: Bool
+    var p_ndi_recv_name: UnsafePointer<CChar>?
+}
+
 /// Mirrors `NDIlib_metadata_frame_t`. `length` 0 means "NUL-terminated";
 /// Swift's natural layout (Int32, 4 bytes padding, Int64, pointer) matches C.
 struct NDIlib_metadata_frame_t {
@@ -113,3 +150,17 @@ typealias NDIlib_send_get_no_connections_func = @convention(c) (OpaquePointer?, 
 typealias NDIlib_send_send_metadata_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
 typealias NDIlib_send_add_connection_metadata_func   = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
 typealias NDIlib_send_clear_connection_metadata_func = @convention(c) (OpaquePointer?) -> Void
+
+typealias NDIlib_find_create_v2_func          = @convention(c) (UnsafeRawPointer?) -> OpaquePointer?
+typealias NDIlib_find_destroy_func            = @convention(c) (OpaquePointer?) -> Void
+typealias NDIlib_find_wait_for_sources_func   = @convention(c) (OpaquePointer?, UInt32) -> Bool
+// Returns `const NDIlib_source_t*`, valid until the next call on the finder.
+typealias NDIlib_find_get_current_sources_func = @convention(c) (OpaquePointer?, UnsafeMutablePointer<UInt32>?) -> UnsafeRawPointer?
+
+typealias NDIlib_recv_create_v3_func          = @convention(c) (UnsafeRawPointer?) -> OpaquePointer?
+typealias NDIlib_recv_destroy_func            = @convention(c) (OpaquePointer?) -> Void
+// (instance, video*, audio*, metadata*, timeout_ms) -> NDIlib_frame_type_e
+typealias NDIlib_recv_capture_v3_func         = @convention(c) (OpaquePointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, UInt32) -> Int32
+typealias NDIlib_recv_free_audio_v3_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
+typealias NDIlib_recv_free_metadata_func      = @convention(c) (OpaquePointer?, UnsafeRawPointer?) -> Void
+typealias NDIlib_recv_get_no_connections_func = @convention(c) (OpaquePointer?) -> Int32

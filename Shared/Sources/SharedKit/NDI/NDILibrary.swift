@@ -58,6 +58,16 @@ public final class NDILibrary: @unchecked Sendable {
     fileprivate var _sendMetadata: NDIlib_send_send_metadata_func?
     fileprivate var _sendAddConnectionMetadata: NDIlib_send_add_connection_metadata_func?
     fileprivate var _sendClearConnectionMetadata: NDIlib_send_clear_connection_metadata_func?
+    fileprivate var _findCreateV2: NDIlib_find_create_v2_func?
+    fileprivate var _findDestroy: NDIlib_find_destroy_func?
+    fileprivate var _findWaitForSources: NDIlib_find_wait_for_sources_func?
+    fileprivate var _findGetCurrentSources: NDIlib_find_get_current_sources_func?
+    fileprivate var _recvCreateV3: NDIlib_recv_create_v3_func?
+    fileprivate var _recvDestroy: NDIlib_recv_destroy_func?
+    fileprivate var _recvCaptureV3: NDIlib_recv_capture_v3_func?
+    fileprivate var _recvFreeAudioV3: NDIlib_recv_free_audio_v3_func?
+    fileprivate var _recvFreeMetadata: NDIlib_recv_free_metadata_func?
+    fileprivate var _recvGetNoConnections: NDIlib_recv_get_no_connections_func?
 
     // MARK: Path discovery
 
@@ -150,6 +160,18 @@ public final class NDILibrary: @unchecked Sendable {
         _sendMetadata                = try? sym("NDIlib_send_send_metadata",              as: NDIlib_send_send_metadata_func.self)
         _sendAddConnectionMetadata   = try? sym("NDIlib_send_add_connection_metadata",    as: NDIlib_send_add_connection_metadata_func.self)
         _sendClearConnectionMetadata = try? sym("NDIlib_send_clear_connection_metadata",  as: NDIlib_send_clear_connection_metadata_func.self)
+        // Finding and receiving are optional so a runtime lacking them can
+        // never stop a sender-only app from loading; see `supportsReceiving`.
+        _findCreateV2          = try? sym("NDIlib_find_create_v2",            as: NDIlib_find_create_v2_func.self)
+        _findDestroy           = try? sym("NDIlib_find_destroy",              as: NDIlib_find_destroy_func.self)
+        _findWaitForSources    = try? sym("NDIlib_find_wait_for_sources",     as: NDIlib_find_wait_for_sources_func.self)
+        _findGetCurrentSources = try? sym("NDIlib_find_get_current_sources",  as: NDIlib_find_get_current_sources_func.self)
+        _recvCreateV3          = try? sym("NDIlib_recv_create_v3",            as: NDIlib_recv_create_v3_func.self)
+        _recvDestroy           = try? sym("NDIlib_recv_destroy",              as: NDIlib_recv_destroy_func.self)
+        _recvCaptureV3         = try? sym("NDIlib_recv_capture_v3",           as: NDIlib_recv_capture_v3_func.self)
+        _recvFreeAudioV3       = try? sym("NDIlib_recv_free_audio_v3",        as: NDIlib_recv_free_audio_v3_func.self)
+        _recvFreeMetadata      = try? sym("NDIlib_recv_free_metadata",        as: NDIlib_recv_free_metadata_func.self)
+        _recvGetNoConnections  = try? sym("NDIlib_recv_get_no_connections",   as: NDIlib_recv_get_no_connections_func.self)
     }
 
     private func clearSymbols() {
@@ -164,6 +186,16 @@ public final class NDILibrary: @unchecked Sendable {
         _sendMetadata = nil
         _sendAddConnectionMetadata = nil
         _sendClearConnectionMetadata = nil
+        _findCreateV2 = nil
+        _findDestroy = nil
+        _findWaitForSources = nil
+        _findGetCurrentSources = nil
+        _recvCreateV3 = nil
+        _recvDestroy = nil
+        _recvCaptureV3 = nil
+        _recvFreeAudioV3 = nil
+        _recvFreeMetadata = nil
+        _recvGetNoConnections = nil
     }
 }
 
@@ -218,5 +250,95 @@ extension NDILibrary {
     /// Number of currently connected receivers. Pass `timeoutMs: 0` to poll.
     func connectionCount(_ sender: OpaquePointer, timeoutMs: UInt32 = 0) -> Int32 {
         _sendGetNoConnections?(sender, timeoutMs) ?? 0
+    }
+}
+
+// MARK: - Low-level find / receive wrappers
+//
+// Same shape as the send wrappers: thin forwards through the resolved
+// function pointers. Lifecycle and threading live in NDISourceFinder and
+// (later) the receiver wrapper.
+
+extension NDILibrary {
+
+    /// True when the loaded runtime exports every find/receive entry point.
+    public var supportsReceiving: Bool {
+        _findCreateV2 != nil && _findDestroy != nil && _findWaitForSources != nil
+            && _findGetCurrentSources != nil && _recvCreateV3 != nil && _recvDestroy != nil
+            && _recvCaptureV3 != nil && _recvFreeAudioV3 != nil
+    }
+
+    func createFinder(showLocalSources: Bool) -> OpaquePointer? {
+        guard let fn = _findCreateV2 else { return nil }
+        var settings = NDIlib_find_create_t(show_local_sources: showLocalSources, p_groups: nil, p_extra_ips: nil)
+        return withUnsafePointer(to: &settings) { fn(UnsafeRawPointer($0)) }
+    }
+
+    func destroyFinder(_ finder: OpaquePointer) {
+        _findDestroy?(finder)
+    }
+
+    /// Blocks up to `timeoutMs`; true when the source list changed.
+    func waitForSources(_ finder: OpaquePointer, timeoutMs: UInt32) -> Bool {
+        _findWaitForSources?(finder, timeoutMs) ?? false
+    }
+
+    /// Copies the finder's current list. The SDK's array is only valid until
+    /// the next call on this finder, so strings are copied immediately.
+    func currentSources(_ finder: OpaquePointer) -> [NDISource] {
+        guard let fn = _findGetCurrentSources else { return [] }
+        var count: UInt32 = 0
+        guard let raw = fn(finder, &count), count > 0 else { return [] }
+        let list = raw.assumingMemoryBound(to: NDIlib_source_t.self)
+        return (0..<Int(count)).compactMap { index in
+            guard let name = list[index].p_ndi_name.map({ String(cString: $0) }), !name.isEmpty else {
+                return nil
+            }
+            return NDISource(name: name, urlAddress: list[index].p_url_address.map { String(cString: $0) })
+        }
+    }
+
+    /// Creates a receiver connected to `source`. `audioOnly` asks the sender
+    /// for audio only, so video sources cost almost no bandwidth.
+    func createReceiver(source: NDISource, receiverName: String?, audioOnly: Bool) -> OpaquePointer? {
+        guard let fn = _recvCreateV3 else { return nil }
+        let name = strdup(source.name)
+        let url = source.urlAddress.flatMap { strdup($0) }
+        let recvName = receiverName.flatMap { strdup($0) }
+        defer {
+            free(name)
+            free(url)
+            free(recvName)
+        }
+        var settings = NDIlib_recv_create_v3_t(
+            source_to_connect_to: NDIlib_source_t(p_ndi_name: UnsafePointer(name), p_url_address: url.map { UnsafePointer($0) }),
+            color_format: NDIlib_recv_color_format_fastest,
+            bandwidth: audioOnly ? NDIlib_recv_bandwidth_audio_only : NDIlib_recv_bandwidth_highest,
+            allow_video_fields: false,
+            p_ndi_recv_name: recvName.map { UnsafePointer($0) }
+        )
+        return withUnsafePointer(to: &settings) { fn(UnsafeRawPointer($0)) }
+    }
+
+    func destroyReceiver(_ receiver: OpaquePointer) {
+        _recvDestroy?(receiver)
+    }
+
+    /// Waits up to `timeoutMs` for the next audio frame (video and metadata
+    /// are not requested). Returns the NDIlib_frame_type_e value; on
+    /// `NDIlib_frame_type_audio` the frame must be released with `freeAudio`.
+    func captureAudio(_ receiver: OpaquePointer, frame: inout NDIlib_audio_frame_v3_t, timeoutMs: UInt32) -> Int32 {
+        guard let fn = _recvCaptureV3 else { return NDIlib_frame_type_error }
+        return withUnsafeMutablePointer(to: &frame) { fn(receiver, nil, UnsafeMutableRawPointer($0), nil, timeoutMs) }
+    }
+
+    func freeAudio(_ receiver: OpaquePointer, frame: inout NDIlib_audio_frame_v3_t) {
+        guard let fn = _recvFreeAudioV3 else { return }
+        withUnsafePointer(to: &frame) { fn(receiver, UnsafeRawPointer($0)) }
+    }
+
+    /// Number of senders this receiver is connected to (0 or 1).
+    func receiverConnectionCount(_ receiver: OpaquePointer) -> Int32 {
+        _recvGetNoConnections?(receiver) ?? 0
     }
 }
