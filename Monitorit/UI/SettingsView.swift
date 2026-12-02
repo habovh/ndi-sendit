@@ -57,10 +57,47 @@ struct SettingsView: View {
                 }
                 .disabled(!controller.ndiReady)
 
+                Toggle("Listen", isOn: $controller.isListening)
+                    .disabled(!controller.ndiReady || controller.selectedSourceName == nil)
+                    .help("Plays the selected source. Stays on across launches and reconnects when the source comes back.")
+
+                if let name = controller.selectedSourceName {
+                    HStack {
+                        Image(systemName: "speaker.wave.2")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Slider(
+                            value: Binding(
+                                get: { Double(controller.volume(for: name)) },
+                                set: { controller.setVolume(Float($0), for: name) }
+                            ),
+                            in: 0...1
+                        )
+                        .accessibilityLabel("Volume")
+                    }
+                }
+
                 Text(sourceFootnote)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("Output") {
+                Picker("Play through", selection: Binding<String>(
+                    get: { controller.outputDeviceUID ?? "" },
+                    set: { controller.outputDeviceUID = $0.isEmpty ? nil : $0 }
+                )) {
+                    Text("System Default").tag("")
+                    if let uid = controller.outputDeviceUID,
+                       !controller.outputDevices.contains(where: { $0.uid == uid }) {
+                        Text("Unavailable device").tag(uid)
+                    }
+                    ForEach(controller.outputDevices) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                }
+                Toggle("Mute", isOn: $controller.isMuted)
             }
 
             Section("NDI") {
@@ -85,6 +122,7 @@ struct SettingsView: View {
         .frame(minWidth: 460, minHeight: 360)
         .onAppear {
             launchAtLogin.refresh()
+            controller.refreshOutputDevices()
         }
     }
 
@@ -98,6 +136,11 @@ struct SettingsView: View {
         if controller.sources.isEmpty {
             return "No NDI sources found. Make sure the sender is on the same network."
         }
-        return "Sources appear as \"MACHINE (Source name)\". Listening arrives in a later build."
+        if controller.isPlaying {
+            return controller.isSelectedSourceConnected
+                ? "Playing. Sources appear as \"MACHINE (Source name)\"."
+                : "Waiting for the source to come back on the network…"
+        }
+        return "Sources appear as \"MACHINE (Source name)\"."
     }
 }

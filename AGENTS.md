@@ -6,7 +6,7 @@
   virtual device) as an audio-only NDI source (SwiftUI + AppKit). UI calls
   it an "audio source"; only TCC wording says "Microphone" (macOS's term).
 - App targets: `Sendit` and its sister app `Monitorit` (menu bar NDI audio
-  receiver; skeleton so far: discovery and source selection, no playback
+  receiver: discovers sources and plays the selected one; not released
   yet). Shared code: the `SharedKit` local Swift package in `Shared/`,
   linked statically into both. Tests: `SharedKitTests`, run from either
   scheme.
@@ -23,8 +23,20 @@
 - `Monitorit/` — the Monitorit app (bundle ID `io.becker.ndi-monitorit`,
   versioned separately in `project.yml`).
   - `State/` — `MonitorController` (@MainActor: NDI runtime, discovered
-    sources, persisted `selectedSourceName`).
-  - `Menu/` — menubar item: sources grouped by machine, selection.
+    sources, playback reconcile loop; persists `selectedSourceName`,
+    `isListening`, `isMuted`, `outputDeviceUID`, per-source
+    `sourceVolumes`).
+  - `Audio/` — playback. `SourcePlayer` = `NDIReceiver` → `StereoRingBuffer`
+    → `AVAudioSourceNode` on `AudioOutputEngine`'s mixer, one player per
+    source with its own volume (built for several sources; the UI picks
+    one for now). Nodes run at the source's rate (the mixer resamples) and
+    are rebuilt when it changes. Jitter target 60 ms; drift correction
+    plays 0.2% fast/slow outside ±20 ms via linear interpolation, and
+    resyncs after big stalls. Render thread: no allocation, no logging.
+    `OutputDevices` enumerates Core Audio outputs by UID. The engine only
+    runs while a node is attached, and is rebuilt to switch devices.
+  - `Menu/` — menubar item: Listen, status, volume + level meter, Mute,
+    sources grouped by machine, Output submenu.
   - `UI/` — Settings and first-launch `OnboardingView`.
   - Monitorit uses no microphone: no audio-input entitlement, no
     `NSMicrophoneUsageDescription`. It declares
@@ -35,6 +47,8 @@
 - `Shared/` — `SharedKit` Swift package (`Package.swift`, tools 5.10, macOS 14,
   strict concurrency on), code both apps use:
   - `Sources/SharedKit/NDI/` — runtime loader, C-struct mirrors, `NDISender`,
+    `NDIReceiver` (audio-only receive loop, copies planar Float32 out of
+    each frame, reports connection changes; reconnects by name),
     `NDISourceFinder` (discovery on its own queue, delivers sorted
     `NDISource` lists on the main actor). Find/receive entry points are
     resolved with `try?` (`NDILibrary.supportsReceiving`), so a runtime

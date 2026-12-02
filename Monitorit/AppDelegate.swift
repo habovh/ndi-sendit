@@ -97,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let window = NSWindow(contentViewController: hosting)
         window.title = "Monitorit Settings"
         window.styleMask = [.titled, .closable, .miniaturizable]
-        window.setContentSize(NSSize(width: 500, height: 420))
+        window.setContentSize(NSSize(width: 500, height: 560))
         window.isReleasedWhenClosed = false
         window.center()
 

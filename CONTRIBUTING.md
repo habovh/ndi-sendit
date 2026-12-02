@@ -38,9 +38,15 @@ make run SCHEME=Monitorit
 make install SCHEME=Monitorit
 ```
 
-Monitorit is a skeleton for now: it finds NDI sources and remembers the one
-you pick, but doesn't play audio yet. Its debug "missing runtime" switch is
-`-MonitoritSimulateMissingNDI YES`.
+Monitorit plays one NDI source at a time for now. Its debug "missing
+runtime" switch is `-MonitoritSimulateMissingNDI YES`, and debug builds log
+playback statistics (buffer fill, underruns, drift corrections) every 5
+seconds. To test playback without a real sender or without hearing it, pass
+settings for one launch, e.g. muted:
+
+```sh
+make run SCHEME=Monitorit RUN_ARGS='-selectedSourceName "MY-MAC.LOCAL (Sendit)" -isListening YES -isMuted YES'
+```
 
 The shared package can also be built and tested on its own, without Xcode's
 project:
@@ -109,8 +115,13 @@ The code is split in three:
   names: per-app values are passed in, like the updater's
   `UpdateConfiguration`.
 - `Sendit/` is the Sendit app itself.
-- `Monitorit/` is the sister app that will listen to NDI sources. It uses
-  `NDISourceFinder` from SharedKit to discover them.
+- `Monitorit/` is the sister app that listens to NDI sources. It finds them
+  with `NDISourceFinder` and plays them with `SourcePlayer`: an
+  `NDIReceiver` feeding a 60 ms jitter buffer, pulled by an AVAudioEngine
+  source node. Each source gets its own player and volume on the mixer,
+  so several can play at once; the UI picks one for now. Small clock
+  differences between sender and listener are absorbed by playing 0.2%
+  faster or slower while the buffer drifts away from its target.
 
 In SharedKit:
 
@@ -119,6 +130,9 @@ In SharedKit:
   and a `dlsym` in `NDILibrary.swift`.
 - `NDI/NDISender` wraps one NDI sender (audio only, no clocking). Creation
   and destruction run on a dedicated background queue.
+- `NDI/NDIReceiver` receives one source's audio (audio-only bandwidth) on
+  its own queue and reports connection changes. NDI reconnects by name when
+  a source comes back.
 - `NDI/NDISourceFinder` discovers NDI sources on its own queue and reports
   the sorted list on the main actor. The find/receive functions are
   optional, so an NDI runtime without them never stops Sendit from loading.
