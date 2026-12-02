@@ -82,6 +82,8 @@ targets:
       - path: Monitorit
         excludes:
           - "**/.DS_Store"
+    resources:
+      - Monitorit/Assets.xcassets
     dependencies:
       - package: SharedKit
     entitlements:

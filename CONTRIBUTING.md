@@ -175,10 +175,13 @@ The icon is `dot.radiowaves.up.forward`, driven by its variable value:
 The number next to it is `NDIlib_send_get_no_connections`, which counts
 connections, not receivers: NDI Video Monitor opens two per window.
 
-### App icon
+### App icons
 
-The app icon is drawn by `scripts/render-app-icon.swift`, which writes every
-AppIcon size and `docs/sendit-icon.png` for the README:
+Both app icons are drawn by `scripts/render-app-icon.swift`, which writes
+every AppIcon size plus `docs/sendit-icon.png` and `docs/monitorit-icon.png`
+for the README. They are a mirrored pair on the same white tile: Sendit's
+radio tower sends waves out to the top-right, Monitorit's headphones receive
+them from the top-left.
 
 ```sh
 make icon

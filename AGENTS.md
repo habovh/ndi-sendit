@@ -66,9 +66,13 @@
   - `Sources/SharedKit/UI/` — `ChecklistRow` for onboarding windows.
   - `Tests/SharedKitTests/` — updater logic, `NDISource` names, and
     `JitterBuffer` (drift, continuity, underrun, resync) tests.
-- `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
-  `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
-  original on purpose: SF Symbols must not be used in app icons.
+- `scripts/render-app-icon.swift <sendit|monitorit> <appiconset> [readme.png]`
+  — draws both apps' icons (all AppIcon sizes + `docs/<app>-icon.png` for
+  the README); run via `make icon`. Sendit: radio-tower tip bottom-left,
+  waves out to the top-right; Monitorit mirrors it: headphones bottom-right,
+  waves arriving from the top-left; same paper tile and blue→teal glyph.
+  The artwork is original on purpose: SF Symbols must not be used in app
+  icons.
 - `README.md` — end-user facing (what Sendit is, install, usage). Keep
   developer details in `CONTRIBUTING.md` (build, debug, architecture,
   releases).

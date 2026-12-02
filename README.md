@@ -63,6 +63,8 @@ than that, these projects may suit you better:
 
 ## Monitorit, the listening side
 
+<img src="docs/monitorit-icon.png" width="96" align="right" alt="Monitorit app icon: headphones receiving waves">
+
 **Monitorit** is Sendit's sister app: a menu bar app that **plays the audio of
 an NDI source** on your Mac. Pick a source from the menu, click **Listen**, and
 it plays through your speakers, headphones or any output device, with its own

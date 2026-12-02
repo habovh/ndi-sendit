@@ -74,7 +74,7 @@ endif
 
 help:
 	@echo "make gen                - generate $(PROJECT) from project.yml"
-	@echo "make icon               - redraw the app icon set and docs/sendit-icon.png"
+	@echo "make icon               - redraw both apps' icon sets and README images (docs/)"
 	@echo "make open               - open the generated project in Xcode"
 	@echo "make build              - xcodebuild Debug (no release credentials)"
 	@echo "make release            - xcodebuild Release, ad-hoc signed"
@@ -97,7 +97,8 @@ help:
 	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
 
 icon:
-	swift scripts/render-app-icon.swift Sendit/Assets.xcassets/AppIcon.appiconset docs/sendit-icon.png
+	swift scripts/render-app-icon.swift sendit Sendit/Assets.xcassets/AppIcon.appiconset docs/sendit-icon.png
+	swift scripts/render-app-icon.swift monitorit Monitorit/Assets.xcassets/AppIcon.appiconset docs/monitorit-icon.png
 
 gen:
 	@command -v xcodegen >/dev/null 2>&1 || { echo 'error: xcodegen missing — install it with brew install xcodegen' >&2; exit 1; }
