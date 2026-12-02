@@ -6,9 +6,9 @@ import Foundation
 public struct UpdateConfiguration: Equatable, Sendable {
     /// GitHub "owner/name" whose releases are checked.
     public let repository: String
-    /// Per-app prefix. Releases are tagged `<assetPrefix>-v<X.Y.Z>` and ship
-    /// `<assetPrefix>-v<X.Y.Z>.zip` (+ `.sha256`), matching `make dist` /
-    /// `make publish`. Several apps can share one repository this way.
+    /// Per-app archive prefix. Every release is tagged `v<X.Y.Z>` and ships
+    /// one archive per app, `<assetPrefix>-v<X.Y.Z>.zip` (+ `.sha256`),
+    /// matching `make dist` / `make publish`.
     public let assetPrefix: String
     /// Product name sent in the User-Agent header.
     public let productName: String
@@ -19,16 +19,11 @@ public struct UpdateConfiguration: Equatable, Sendable {
         self.productName = productName
     }
 
-    /// Release tag prefix, e.g. `sendit-v` for `sendit-v1.2.3`.
-    var tagPrefix: String {
-        "\(assetPrefix)-v"
-    }
-
-    /// Version encoded in one of this app's release tags, or nil when the
-    /// tag belongs to another app (or isn't a release tag).
-    func version(fromTag tag: String) -> SemanticVersion? {
-        guard tag.hasPrefix(tagPrefix) else { return nil }
-        return SemanticVersion(String(tag.dropFirst(tagPrefix.count)))
+    /// Version encoded in a release tag (`v1.2.3`), or nil when the tag
+    /// isn't a release tag.
+    static func version(fromTag tag: String) -> SemanticVersion? {
+        guard tag.hasPrefix("v") else { return nil }
+        return SemanticVersion(String(tag.dropFirst()))
     }
 
     /// Canonical archive name for a version, e.g. `sendit-v1.2.3.zip`.

@@ -8,6 +8,11 @@ options:
 
 settings:
   base:
+    # One version for both apps: every release ships Sendit and Monitorit
+    # together under one tag, v<MARKETING_VERSION>. Bump both values for any
+    # change to either app; the Makefile reads them from here.
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.10"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     ENABLE_HARDENED_RUNTIME: YES
@@ -58,9 +63,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.becker.ndi-sendit
-        # Per-app versions: the Makefile reads them for the chosen SCHEME.
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
       configs:
@@ -74,7 +76,7 @@ targets:
           STRIP_SWIFT_SYMBOLS: NO
 
   # Sister app: listens to the audio of an NDI source. No microphone, no
-  # audio-input entitlement. Versioned separately from Sendit.
+  # audio-input entitlement. Shares Sendit's version (see settings above).
   Monitorit:
     type: application
     platform: macOS
@@ -109,8 +111,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.becker.ndi-monitorit
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
       configs:

@@ -204,9 +204,10 @@ whether the build and tests pass.
 Both apps are released from this repository on
 [GitHub Releases](https://github.com/habovh/ndi-sendit-monitorit/releases), signed with
 a Developer ID and notarized, so users can open them without Gatekeeper
-warnings. Each app is versioned and released on its own: tags are
-`sendit-v<X.Y.Z>` and `monitorit-v<X.Y.Z>`, and the archives carry the same
-name. Every release target takes `SCHEME` (default `Sendit`).
+warnings. Both apps share one version and ship together: each release is
+tagged `v<X.Y.Z>` and carries `sendit-v<X.Y.Z>.zip` and
+`monitorit-v<X.Y.Z>.zip` (each with a `.sha256`). Any change to either app
+bumps the version, and both apps then offer the update.
 
 ### One-time setup
 
@@ -226,25 +227,27 @@ Never commit your Team ID to `project.yml`; pass it through the environment.
 ### Each release
 
 ```sh
-# 1. Bump MARKETING_VERSION (and CURRENT_PROJECT_VERSION) in the app's
-#    target block in project.yml, commit, and push to main.
+# 1. Bump MARKETING_VERSION and CURRENT_PROJECT_VERSION in the top-level
+#    settings block of project.yml (shared by both apps), commit, and push
+#    to main.
 make gen
 
-# 2. Build, sign, notarize and staple:
-TEAM_ID=ABCDE12345 make dist                    # Sendit
-TEAM_ID=ABCDE12345 make dist SCHEME=Monitorit   # Monitorit
-#    -> dist/<app>/<app>-v<X.Y.Z>.zip and .zip.sha256
+# 2. Build, sign, notarize and staple both apps:
+TEAM_ID=ABCDE12345 make dist
+#    -> dist/sendit-v<X.Y.Z>.zip, dist/monitorit-v<X.Y.Z>.zip (+ .sha256)
 
-# 3. Tag the built commit <app>-v<X.Y.Z>, push the tag, and upload a DRAFT
-#    release on it to habovh/ndi-sendit-monitorit:
-make publish                    # or: make publish SCHEME=Monitorit
+# 3. Tag the built commit v<X.Y.Z>, push the tag, and upload one DRAFT
+#    release with both apps to habovh/ndi-sendit-monitorit:
+make publish
 
 # 4. Review the draft on GitHub and publish it.
 ```
 
-`make sign` refuses to build from a working tree with uncommitted or
-untracked files, so every release matches a commit. It stops after a clean
-universal Developer ID build and checks:
+`make dist` runs `make sign` and then notarizes each app in turn (`make
+sign SCHEME=Monitorit` checks one app on its own). `make sign` refuses to
+build from a working tree with uncommitted or untracked files, so every
+release matches a commit. It stops after a clean universal Developer ID
+build and checks:
 signature, hardened runtime, Team ID, the version, that no local paths leak
 into the binary, and the app's own entitlement and privacy rules:
 
@@ -253,19 +256,21 @@ into the binary, and the app's own entitlement and privacy rules:
 | Sendit | audio input | camera | `NSMicrophoneUsageDescription` |
 | Monitorit | — | audio input, camera | `NSLocalNetworkUsageDescription` |
 
-A new app needs its own row near `REQUIRED_ENTITLEMENTS` in the Makefile;
-`make sign` refuses unknown schemes. `make dist` then notarizes, staples, re-verifies and
-writes the archive and checksum, plus `<app>-v<X.Y.Z>.commit` with the
-commit that was built (kept locally, never uploaded).
+A new app needs its own row near `REQUIRED_ENTITLEMENTS` in the Makefile
+and an entry in `APPS`; `make sign` refuses unknown schemes. `make dist`
+then notarizes, staples, re-verifies and writes each archive and checksum,
+plus `<app>-v<X.Y.Z>.commit` with the commit that was built (kept locally,
+never uploaded). It stops if the apps were built from different commits.
 
-`make publish` re-verifies the checksum and the archived app's version, then:
+`make publish` re-verifies both checksums, both archived apps' version and
+that they come from the same commit, then:
 
 1. stops if a release for the tag already exists;
 2. checks the built commit is on `origin/main` (push it first otherwise);
-3. creates the annotated tag `<app>-v<X.Y.Z>` on that commit and pushes it,
-   or reuses the tag if it already points there (a rerun after a failed
+3. creates the annotated tag `v<X.Y.Z>` on that commit and pushes it, or
+   reuses the tag if it already points there (a rerun after a failed
    upload), and stops if it points anywhere else;
-4. creates the draft release on that tag with the archive and checksum.
+4. creates one draft release on that tag with both archives and checksums.
 
 The tag is public as soon as it's pushed, but nothing reaches users until
 you publish the draft. To start over, delete the draft and the tag
@@ -275,16 +280,15 @@ and `RELEASE_BRANCH` (default `origin`, `main`) change where it looks.
 ### How updates reach users
 
 Each app reads the repository's recent releases
-(`https://api.github.com/repos/habovh/ndi-sendit-monitorit/releases`) daily, if
-enabled, and from **Check for Updates…**, and keeps only its own: published,
-not a prerelease, tagged with its prefix. `releases/latest` isn't used
-because it returns one release for the whole repository, which may be the
-other app's. Nothing goes out until you publish a draft. An update installs
-only if:
+(`https://api.github.com/repos/habovh/ndi-sendit-monitorit/releases`) on the
+schedule picked in **Settings → Updates** (never, daily, weekly by default,
+or monthly) and from **Check for Updates…**. It considers published,
+non-prerelease releases tagged `v<X.Y.Z>`. Nothing goes out until you
+publish a draft. An update installs only if:
 
-- the tag `<app>-v<X.Y.Z>` is newer than the running version;
-- the release has the asset `<app>-v<X.Y.Z>.zip` (no other name is
-  accepted) and it matches `<app>-v<X.Y.Z>.zip.sha256` when present;
+- the tag `v<X.Y.Z>` is newer than the running version;
+- the release has the app's own asset `<app>-v<X.Y.Z>.zip` (no other name
+  is accepted) and it matches `<app>-v<X.Y.Z>.zip.sha256` when present;
 - the app passes `codesign --verify --deep --strict`, has the same bundle
   identifier, and its version equals the tag;
 - it is signed by the same Developer ID team as the running app (a local

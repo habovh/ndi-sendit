@@ -21,7 +21,7 @@
     (shown once, gated by the `hasCompletedOnboarding` default in AppDelegate;
     closing the window counts as completed).
 - `Monitorit/` — the Monitorit app (bundle ID `io.becker.ndi-monitorit`,
-  versioned separately in `project.yml`).
+  same version as Sendit).
   - `State/` — `MonitorController` (@MainActor: NDI runtime, discovered
     sources, playback reconcile loop; persists `selectedSourceName`,
     `isListening`, `isMuted`, `outputDeviceUID`, `bufferSize` (30 / 60 /
@@ -41,7 +41,7 @@
   - Monitorit uses no microphone: no audio-input entitlement, no
     `NSMicrophoneUsageDescription`. It declares
     `NSLocalNetworkUsageDescription` for NDI discovery.
-  - Releases share the repo with Sendit, tagged `monitorit-v<X.Y.Z>`.
+  - Ships in every release, next to Sendit (see Release / Distribution).
 - `Shared/` — `SharedKit` Swift package (`Package.swift`, tools 5.10, macOS 14,
   strict concurrency on), code both apps use:
   - `Sources/SharedKit/NDI/` — runtime loader, C-struct mirrors, `NDISender`,
@@ -53,9 +53,10 @@
     without them never breaks Sendit.
   - `Sources/SharedKit/Update/` — self-updater, configured per app with
     `UpdateConfiguration` (repository, asset prefix, product name). Both
-    apps share one repository: each reads the release list and keeps only
-    tags `<assetPrefix>-v<X.Y.Z>` with the exact asset
-    `<assetPrefix>-v<X.Y.Z>.zip`. Never switch back to `releases/latest`.
+    apps share one version and one release per version, tagged `v<X.Y.Z>`;
+    each reads the release list and installs its own exact asset
+    `<assetPrefix>-v<X.Y.Z>.zip`. Check frequency (`UpdateCheckFrequency`:
+    never / daily / weekly (default) / monthly) is a user setting.
   - `Sources/SharedKit/Lifecycle/` — termination gate,
     `LaunchAtLoginController` (SMAppService).
   - `Sources/SharedKit/Audio/` — `JitterBuffer` (+ internal
@@ -78,13 +79,14 @@
   releases).
 - `Makefile` — `make gen | open | build | release | run | clean`. Targets act
   on Sendit; pass `SCHEME=Monitorit` to build/run/install/kill Monitorit.
-  Release tooling (`sign`, `dist`, `publish`) takes `SCHEME` too: versions
-  come from the app's target block in `project.yml`, output goes to
-  `dist/<app>/`, tags are `<app>-v<X.Y.Z>`, and `make sign` applies per-app
-  entitlement/usage rules (see `REQUIRED_ENTITLEMENTS`). `make sign`
-  requires a clean working tree and records the built commit; `make publish`
-  tags that commit (it must be on `origin/main`), pushes the tag, then
-  creates the draft release with `--verify-tag`.
+  Both apps share one version (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`
+  in the top-level `settings` of `project.yml`); any change bumps it.
+  `make sign` handles one app (`SCHEME`), applies per-app entitlement/usage
+  rules (see `REQUIRED_ENTITLEMENTS`), requires a clean working tree and
+  records the built commit. `make dist` signs and notarizes every app in
+  `APPS` into `dist/`; `make publish` tags that commit `v<X.Y.Z>` (it must
+  be on `origin/main`), pushes the tag, then creates one draft release with
+  both archives (`--verify-tag`).
 
 ## Tooling / Environment
 - Xcode 16+ required (Swift 5.10, macOS 14+ deployment target).
@@ -188,13 +190,14 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   prefixes messages with the host app's name (`[sendit]`).
 - `UpdateController` (@MainActor, owned by AppDelegate, created with
   Sendit's `UpdateConfiguration`) self-updates the app:
-  checks the release list of repo `habovh/ndi-sendit-monitorit` daily and on demand,
+  checks the release list of repo `habovh/ndi-sendit-monitorit` on the user's
+  chosen schedule and on demand,
   then downloads the release zip, verifies sha256 + `codesign --verify` +
   Team ID match (ad-hoc dev builds accept any Developer ID team), swaps the
   bundle via same-volume renames, and relaunches after graceful termination.
   Pure logic lives in `UpdateModels.swift` and is covered by unit tests.
-  Release tags and asset names must stay `<app>-v<X.Y.Z>` (+ `.zip`,
-  `.zip.sha256`) — the updater resolves them by that convention.
+  Release tags must stay `v<X.Y.Z>` and asset names `<app>-v<X.Y.Z>.zip`
+  (+ `.zip.sha256`) — the updater resolves them by that convention.
 - `NDILibrary` is a singleton that dlopen's libndi.dylib. All NDI C entry
   points are resolved via `dlsym` and stored as `@convention(c)` function
   pointers in `Shared/Sources/SharedKit/NDI/NDITypes.swift`. Do not

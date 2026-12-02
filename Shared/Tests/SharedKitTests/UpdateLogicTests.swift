@@ -63,7 +63,7 @@ final class UpdateLogicTests: XCTestCase {
 
     func testNewerReleaseWithCanonicalAssetsIsInstallable() {
         let update = UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.3.0", assetNames: ["sendit-v0.3.0.zip", "sendit-v0.3.0.zip.sha256"]),
+            from: release(tag: "v0.3.0", assetNames: ["sendit-v0.3.0.zip", "sendit-v0.3.0.zip.sha256"]),
             currentVersion: SemanticVersion("0.2.1")!,
             configuration: Self.configuration
         )
@@ -78,22 +78,22 @@ final class UpdateLogicTests: XCTestCase {
         let assets = ["sendit-v0.3.1.zip"]
 
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.2.1", assetNames: ["sendit-v0.2.1.zip"]),
+            from: release(tag: "v0.2.1", assetNames: ["sendit-v0.2.1.zip"]),
             currentVersion: current,
             configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.3.0", assetNames: ["sendit-v0.3.0.zip"]),
+            from: release(tag: "v0.3.0", assetNames: ["sendit-v0.3.0.zip"]),
             currentVersion: current,
             configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.3.1", draft: true, assetNames: assets),
+            from: release(tag: "v0.3.1", draft: true, assetNames: assets),
             currentVersion: current,
             configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.3.1", prerelease: true, assetNames: assets),
+            from: release(tag: "v0.3.1", prerelease: true, assetNames: assets),
             currentVersion: current,
             configuration: Self.configuration
         ))
@@ -102,38 +102,51 @@ final class UpdateLogicTests: XCTestCase {
     func testRequiresTheCanonicalArchiveName() {
         let current = SemanticVersion("0.2.1")!
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.3.0", assetNames: ["renamed-artifact.zip"]),
+            from: release(tag: "v0.3.0", assetNames: ["renamed-artifact.zip"]),
             currentVersion: current,
             configuration: Self.configuration
-        ), "a lone zip with another name might be a different app's archive")
+        ), "a lone zip with another name might be the other app's archive")
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "sendit-v0.3.0", assetNames: ["notes.txt"]),
+            from: release(tag: "v0.3.0", assetNames: ["notes.txt"]),
             currentVersion: current,
             configuration: Self.configuration
         ))
     }
 
-    func testIgnoresOtherAppsAndUnprefixedTags() {
+    func testPicksThisAppsArchiveFromASharedRelease() {
+        let update = UpdateLogic.availableUpdate(
+            from: release(tag: "v0.9.0", assetNames: [
+                "monitorit-v0.9.0.zip", "monitorit-v0.9.0.zip.sha256",
+                "sendit-v0.9.0.zip", "sendit-v0.9.0.zip.sha256",
+            ]),
+            currentVersion: SemanticVersion("0.1.0")!,
+            configuration: Self.configuration
+        )
+        XCTAssertEqual(update?.zipAssetName, "sendit-v0.9.0.zip")
+        XCTAssertEqual(update?.checksumAssetURL, URL(string: "https://example.com/sendit-v0.9.0.zip.sha256"))
+    }
+
+    func testIgnoresReleasesWithoutThisAppsArchiveOrWithOtherTags() {
         let current = SemanticVersion("0.1.0")!
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "monitorit-v0.9.0", assetNames: ["monitorit-v0.9.0.zip"]),
+            from: release(tag: "v0.9.0", assetNames: ["monitorit-v0.9.0.zip"]),
             currentVersion: current,
             configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
-            from: release(tag: "v0.9.0", assetNames: ["sendit-v0.9.0.zip"]),
+            from: release(tag: "sendit-v0.9.0", assetNames: ["sendit-v0.9.0.zip"]),
             currentVersion: current,
             configuration: Self.configuration
-        ))
+        ), "the old per-app tags are no longer release tags")
     }
 
-    func testPicksTheNewestOwnReleaseFromASharedRepository() {
+    func testPicksTheNewestRelease() {
         let releases = [
-            release(tag: "monitorit-v2.0.0", assetNames: ["monitorit-v2.0.0.zip"]),
-            release(tag: "sendit-v0.4.0", assetNames: ["sendit-v0.4.0.zip"]),
-            release(tag: "sendit-v0.5.0", prerelease: true, assetNames: ["sendit-v0.5.0.zip"]),
-            release(tag: "sendit-v0.4.2", assetNames: ["sendit-v0.4.2.zip", "sendit-v0.4.2.zip.sha256"]),
-            release(tag: "sendit-v0.3.9", assetNames: ["sendit-v0.3.9.zip"]),
+            release(tag: "v2.0.0", assetNames: ["monitorit-v2.0.0.zip"]),
+            release(tag: "v0.4.0", assetNames: ["sendit-v0.4.0.zip"]),
+            release(tag: "v0.5.0", prerelease: true, assetNames: ["sendit-v0.5.0.zip"]),
+            release(tag: "v0.4.2", assetNames: ["sendit-v0.4.2.zip", "sendit-v0.4.2.zip.sha256"]),
+            release(tag: "v0.3.9", assetNames: ["sendit-v0.3.9.zip"]),
         ]
         let update = UpdateLogic.newestUpdate(
             from: releases,
@@ -141,7 +154,7 @@ final class UpdateLogicTests: XCTestCase {
             configuration: Self.configuration
         )
         XCTAssertEqual(update?.version, SemanticVersion("0.4.2"))
-        XCTAssertEqual(update?.tagName, "sendit-v0.4.2")
+        XCTAssertEqual(update?.tagName, "v0.4.2")
         XCTAssertNotNil(update?.checksumAssetURL)
 
         XCTAssertNil(UpdateLogic.newestUpdate(
@@ -151,17 +164,17 @@ final class UpdateLogicTests: XCTestCase {
         ))
     }
 
-    func testConfigurationParsesOnlyItsOwnTags() {
-        XCTAssertEqual(Self.configuration.version(fromTag: "sendit-v1.2.3"), SemanticVersion("1.2.3"))
-        XCTAssertNil(Self.configuration.version(fromTag: "monitorit-v1.2.3"))
-        XCTAssertNil(Self.configuration.version(fromTag: "v1.2.3"))
-        XCTAssertNil(Self.configuration.version(fromTag: "sendit-v1.2"))
+    func testParsesOnlyReleaseTags() {
+        XCTAssertEqual(UpdateConfiguration.version(fromTag: "v1.2.3"), SemanticVersion("1.2.3"))
+        XCTAssertNil(UpdateConfiguration.version(fromTag: "1.2.3"))
+        XCTAssertNil(UpdateConfiguration.version(fromTag: "sendit-v1.2.3"))
+        XCTAssertNil(UpdateConfiguration.version(fromTag: "v1.2"))
     }
 
     func testChecksumAssetMustMatchChosenZipName() {
         let update = UpdateLogic.availableUpdate(
             from: release(
-                tag: "sendit-v0.3.0",
+                tag: "v0.3.0",
                 assetNames: ["sendit-v0.3.0.zip", "sendit-v0.2.1.zip.sha256"]
             ),
             currentVersion: SemanticVersion("0.2.1")!,
@@ -220,20 +233,20 @@ final class UpdateLogicTests: XCTestCase {
         let json = """
         [
           {
-            "tag_name": "sendit-v0.3.0",
-            "html_url": "https://github.com/habovh/ndi-sendit-monitorit/releases/tag/sendit-v0.3.0",
+            "tag_name": "v0.3.0",
+            "html_url": "https://github.com/habovh/ndi-sendit-monitorit/releases/tag/v0.3.0",
             "draft": false,
             "prerelease": false,
             "assets": [
               {
                 "name": "sendit-v0.3.0.zip",
-                "browser_download_url": "https://github.com/habovh/ndi-sendit-monitorit/releases/download/sendit-v0.3.0/sendit-v0.3.0.zip"
+                "browser_download_url": "https://github.com/habovh/ndi-sendit-monitorit/releases/download/v0.3.0/sendit-v0.3.0.zip"
               }
             ]
           },
           {
-            "tag_name": "monitorit-v0.1.0",
-            "html_url": "https://github.com/habovh/ndi-sendit-monitorit/releases/tag/monitorit-v0.1.0",
+            "tag_name": "v0.4.0",
+            "html_url": "https://github.com/habovh/ndi-sendit-monitorit/releases/tag/untagged-0123456789abcdef",
             "draft": true,
             "prerelease": false,
             "assets": []
@@ -242,7 +255,7 @@ final class UpdateLogicTests: XCTestCase {
         """
         let decoded = try JSONDecoder().decode([UpdateReleaseInfo].self, from: Data(json.utf8))
         XCTAssertEqual(decoded.count, 2)
-        XCTAssertEqual(decoded[0].tagName, "sendit-v0.3.0")
+        XCTAssertEqual(decoded[0].tagName, "v0.3.0")
         XCTAssertEqual(decoded[0].assets.first?.name, "sendit-v0.3.0.zip")
         XCTAssertTrue(decoded[1].draft)
     }

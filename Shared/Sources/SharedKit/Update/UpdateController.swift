@@ -16,6 +16,37 @@ import Foundation
 import AppKit
 import CryptoKit
 
+/// How often the app checks for updates on its own. "Check for Updates…"
+/// works regardless.
+public enum UpdateCheckFrequency: String, CaseIterable, Identifiable, Sendable {
+    case never
+    case daily
+    case weekly
+    case monthly
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .never: return "Never"
+        case .daily: return "Daily"
+        case .weekly: return "Weekly"
+        case .monthly: return "Monthly"
+        }
+    }
+
+    /// Time between automatic checks; nil when they're off.
+    var interval: TimeInterval? {
+        let day: TimeInterval = 60 * 60 * 24
+        switch self {
+        case .never: return nil
+        case .daily: return day
+        case .weekly: return day * 7
+        case .monthly: return day * 30
+        }
+    }
+}
+
 @MainActor
 public final class UpdateController: ObservableObject {
 
@@ -29,19 +60,17 @@ public final class UpdateController: ObservableObject {
     }
 
     private enum Keys {
-        static let automaticUpdateChecks = "automaticUpdateChecks"
+        static let updateCheckFrequency = "updateCheckFrequency"
         static let lastUpdateCheckDate = "lastUpdateCheckDate"
     }
-
-    private static let checkInterval: TimeInterval = 60 * 60 * 24
 
     public let configuration: UpdateConfiguration
 
     @Published public private(set) var phase: Phase = .idle
     @Published public private(set) var lastCheckDate: Date?
-    @Published public var automaticChecksEnabled: Bool {
+    @Published public var checkFrequency: UpdateCheckFrequency {
         didSet {
-            UserDefaults.standard.set(automaticChecksEnabled, forKey: Keys.automaticUpdateChecks)
+            UserDefaults.standard.set(checkFrequency.rawValue, forKey: Keys.updateCheckFrequency)
         }
     }
 
@@ -53,7 +82,8 @@ public final class UpdateController: ObservableObject {
     public init(configuration: UpdateConfiguration) {
         self.configuration = configuration
         let d = UserDefaults.standard
-        self.automaticChecksEnabled = d.object(forKey: Keys.automaticUpdateChecks) as? Bool ?? true
+        self.checkFrequency = d.string(forKey: Keys.updateCheckFrequency)
+            .flatMap(UpdateCheckFrequency.init(rawValue:)) ?? .weekly
         self.lastCheckDate = d.object(forKey: Keys.lastUpdateCheckDate) as? Date
 
         let versionString = Bundle.main
@@ -67,14 +97,14 @@ public final class UpdateController: ObservableObject {
     // MARK: Automatic checks
 
     /// Long-lived loop: runs a check when one is due, then re-evaluates
-    /// hourly so toggling the preference takes effect without a relaunch.
+    /// hourly so changing the frequency takes effect without a relaunch.
     public func startAutomaticChecks() {
         guard automaticCheckTask == nil else { return }
         automaticCheckTask = Task { @MainActor [weak self] in
             // Let boot (NDI load, permission probes) settle first.
             try? await Task.sleep(for: .seconds(10))
             while !Task.isCancelled {
-                if let self, self.automaticChecksEnabled, self.isCheckDue {
+                if let self, self.isCheckDue {
                     await self.checkForUpdates(userInitiated: false)
                 }
                 guard self != nil else { return }
@@ -90,8 +120,9 @@ public final class UpdateController: ObservableObject {
         case .idle, .checking, .upToDate, .failed:
             break
         }
+        guard let interval = checkFrequency.interval else { return false }
         guard let lastCheckDate else { return true }
-        return Date().timeIntervalSince(lastCheckDate) >= Self.checkInterval
+        return Date().timeIntervalSince(lastCheckDate) >= interval
     }
 
     // MARK: Check
@@ -128,9 +159,9 @@ public final class UpdateController: ObservableObject {
         }
     }
 
-    /// Recent releases, newest first. `releases/latest` can't be used: it
-    /// returns one release for the whole repository, which may belong to
-    /// the other app.
+    /// Recent releases, newest first. Reading the list rather than
+    /// `releases/latest` keeps working if an older release is ever marked
+    /// as latest by hand.
     private func fetchReleases() async throws -> [UpdateReleaseInfo] {
         guard let url = URL(string: "https://api.github.com/repos/\(configuration.repository)/releases?per_page=50") else {
             throw UpdateError.internalFailure("invalid releases URL")

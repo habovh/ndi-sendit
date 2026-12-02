@@ -73,16 +73,15 @@ picks the source back up when it reappears on the network.
 
 Use it to hear a Sendit microphone on another Mac, monitor a studio feed, or
 listen to any NDI source without opening a full video app. It doesn't need
-microphone access. Monitorit is installed the same way as Sendit; its
-releases are tagged `monitorit-v<version>`.
+microphone access. Monitorit is installed the same way as Sendit, from the
+same releases.
 
 ## Install
 
-1. **Download the newest Sendit release** from
-   [GitHub Releases](https://github.com/habovh/ndi-sendit-monitorit/releases): look
-   for a release tagged `sendit-v<version>` and download
-   `sendit-v<version>.zip`. (The same page also lists Monitorit releases,
-   tagged `monitorit-v<version>`.)
+1. **Download the latest release** from
+   [GitHub Releases](https://github.com/habovh/ndi-sendit-monitorit/releases/latest).
+   Every release contains both apps: download `sendit-v<version>.zip` (and
+   `monitorit-v<version>.zip` if you want Monitorit too).
 2. **Unzip it and move Sendit.app to your Applications folder**, then open it.
    Releases are signed with a Developer ID and notarized by Apple, so it
    opens without warnings.
@@ -90,9 +89,10 @@ releases are tagged `monitorit-v<version>`.
    [NDI Tools](https://ndi.video/tools/). The NDI SDK works too. Sendit's
    welcome window tells you whether it's installed.
 
-Requires **macOS 14 Sonoma or later**. Sendit checks for updates once a day
-and can install them for you; turn that off in **Settings → Updates**. Each
-app only installs its own releases.
+Requires **macOS 14 Sonoma or later**. Sendit checks for updates once a week
+and can install them for you; choose how often (or never) in **Settings →
+Updates**. Sendit and Monitorit share one version number, so a new release
+updates both, even when only one of them changed.
 
 ## Getting started
 
@@ -161,8 +161,8 @@ A warning triangle means the NDI runtime is missing.
 Sendit only uses **microphone access**, macOS's permission for any audio
 input. It doesn't use Screen Recording, Camera or any other permission. Audio
 is only sent over NDI on your local network; Sendit has no accounts,
-analytics or servers. Its only internet access is the daily update check
-against GitHub, which you can turn off.
+analytics or servers. Its only internet access is the update check against
+GitHub (weekly by default), which you can make less frequent or turn off.
 
 ## For receivers and integrators
 

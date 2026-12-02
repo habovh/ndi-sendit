@@ -83,7 +83,7 @@ public struct AvailableUpdate: Equatable, Sendable {
 enum UpdateLogic {
 
     /// Picks the newest installable update for this app from a list of
-    /// releases (which may include other apps' releases from the same repo).
+    /// releases.
     static func newestUpdate(
         from releases: [UpdateReleaseInfo],
         currentVersion: SemanticVersion,
@@ -94,21 +94,20 @@ enum UpdateLogic {
             .max { $0.version < $1.version }
     }
 
-    /// Decides whether `release` is one of this app's releases, newer than
-    /// `currentVersion` and installable, and resolves its download assets.
+    /// Decides whether `release` is newer than `currentVersion` and carries
+    /// this app's archive, and resolves its download assets.
     static func availableUpdate(
         from release: UpdateReleaseInfo,
         currentVersion: SemanticVersion,
         configuration: UpdateConfiguration
     ) -> AvailableUpdate? {
         guard !release.draft, !release.prerelease else { return nil }
-        guard let version = configuration.version(fromTag: release.tagName), version > currentVersion else {
+        guard let version = UpdateConfiguration.version(fromTag: release.tagName), version > currentVersion else {
             return nil
         }
 
-        // Only the canonical `make dist` archive name is accepted: with
-        // several apps in one repository, "the only zip" could be another
-        // app's archive.
+        // Only the canonical `make dist` archive name is accepted: every
+        // release carries both apps' archives.
         let canonicalName = configuration.zipAssetName(for: version)
         guard let zipAsset = release.assets.first(where: { $0.name == canonicalName }) else {
             return nil

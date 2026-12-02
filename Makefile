@@ -9,12 +9,13 @@ SHELL := /bin/bash
 FAIL_FAST := set -eu -o pipefail
 
 PROJECT       := Sendit.xcodeproj
-# App to build/run/install/release: Sendit (default) or Monitorit, e.g.
+# App to build/run/install/sign: Sendit (default) or Monitorit, e.g.
 #   make run SCHEME=Monitorit
-#   TEAM_ID=ABCDE12345 make dist SCHEME=Monitorit
+# make dist and make publish always handle every app in APPS.
 SCHEME        ?= Sendit
-# Lowercase app name: release tags and assets are <prefix>-v<X.Y.Z>, the
-# convention each app's updater (UpdateConfiguration.assetPrefix) expects.
+APPS          := Sendit Monitorit
+# Lowercase app name: each app's archive is <prefix>-v<X.Y.Z>.zip, the name
+# its updater (UpdateConfiguration.assetPrefix) looks for in a release.
 APP_PREFIX    := $(shell printf '%s' '$(SCHEME)' | tr '[:upper:]' '[:lower:]')
 CONFIGURATION ?= Debug
 DESTINATION   := platform=macOS
@@ -32,35 +33,37 @@ RELEASE_REPO        ?= habovh/ndi-sendit-monitorit
 RELEASE_REMOTE      ?= origin
 RELEASE_BRANCH      ?= main
 SIGN_IDENTITY       ?= Developer ID Application
-DIST_DIR            := dist/$(APP_PREFIX)
+DIST_DIR            := dist
 RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData-$(SCHEME)
 SIGNED_APP          := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(SCHEME).app
 
 # project.yml is the version source of truth. Command-line/environment VERSION
 # overrides are intentionally ignored so artifact names cannot drift from the
 # app metadata being built.
-# Each app's versions live in its own target block in project.yml; read the
-# first value after the "  <SCHEME>:" target header.
-override VERSION := $(strip $(shell awk -v target='$(SCHEME)' '$$0 == "  " target ":" { inside=1; next } inside && /^  [A-Za-z]/ { inside=0 } inside && /^[[:space:]]*MARKETING_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
-override BUILD_NUMBER := $(strip $(shell awk -v target='$(SCHEME)' '$$0 == "  " target ":" { inside=1; next } inside && /^  [A-Za-z]/ { inside=0 } inside && /^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
+# Both apps share one version, set in the project-wide settings block at the
+# top of project.yml; read it from there.
+override VERSION := $(strip $(shell awk '$$0 == "settings:" { inside=1; next } inside && /^[^[:space:]]/ { inside=0 } inside && /^[[:space:]]*MARKETING_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
+override BUILD_NUMBER := $(strip $(shell awk '$$0 == "settings:" { inside=1; next } inside && /^[^[:space:]]/ { inside=0 } inside && /^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*/ { value=$$2; gsub(/["'\'']/, "", value); print value; exit }' project.yml 2>/dev/null))
 VERSION_IS_VALID := $(shell printf '%s\n' '$(VERSION)' | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$$' && printf yes)
 BUILD_IS_VALID := $(shell printf '%s\n' '$(BUILD_NUMBER)' | grep -Eq '^[1-9][0-9]*$$' && printf yes)
 
 ifeq ($(VERSION_IS_VALID),)
-$(error project.yml MARKETING_VERSION for target $(SCHEME) is missing or invalid; expected X.Y.Z)
+$(error project.yml MARKETING_VERSION in the top-level settings block is missing or invalid; expected X.Y.Z)
 endif
 ifeq ($(BUILD_IS_VALID),)
-$(error project.yml CURRENT_PROJECT_VERSION for target $(SCHEME) is missing or invalid; expected a positive integer)
+$(error project.yml CURRENT_PROJECT_VERSION in the top-level settings block is missing or invalid; expected a positive integer)
 endif
 
-RELEASE_TAG   := $(APP_PREFIX)-v$(VERSION)
-ZIP_NAME      := $(RELEASE_TAG).zip
+# One tag and one GitHub release per version, carrying every app's archive.
+RELEASE_TAG   := v$(VERSION)
+RELEASE_TITLE := Sendit & Monitorit $(VERSION)
+ZIP_NAME      := $(APP_PREFIX)-v$(VERSION).zip
 CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
 # Commit the release was built from, written by make sign and copied next to
 # the archive by make dist. Not uploaded; make publish tags this commit.
-BUILD_COMMIT_NAME := $(RELEASE_TAG).commit
+BUILD_COMMIT_NAME := $(APP_PREFIX)-v$(VERSION).commit
 
 # Per-app release gate (make sign). Hardened-runtime builds silently lose
 # device access without the entitlement, and TCC kills an app that touches
@@ -77,7 +80,7 @@ FORBIDDEN_ENTITLEMENTS := com.apple.security.device.camera com.apple.security.de
 REQUIRED_USAGE_KEYS    := NSLocalNetworkUsageDescription
 endif
 
-.PHONY: help icon gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist notary-login reset-dist publish _release-path-gate
+.PHONY: help icon gen open build release test strict-concurrency clean run kill install uninstall reset-tcc sign dist dist-app notary-login reset-dist publish _release-path-gate
 
 help:
 	@echo "make gen                - generate $(PROJECT) from project.yml"
@@ -97,11 +100,10 @@ help:
 	@echo ""
 	@echo "Distribution (requires Apple Developer Program credentials):"
 	@echo "  TEAM_ID=ABCDE12345 make notary-login - store notary credentials once"
-	@echo "  TEAM_ID=ABCDE12345 make sign         - clean Developer-ID build + verify"
-	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum"
-	@echo "  make publish                         - tag the built commit, push the tag, upload $(DIST_DIR)/ as DRAFT release $(RELEASE_TAG) on $(RELEASE_REPO)"
-	@echo "  add SCHEME=Monitorit to release Monitorit"
-	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
+	@echo "  TEAM_ID=ABCDE12345 make sign         - clean Developer-ID build + verify of one app (SCHEME=...)"
+	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum both apps ($(APPS))"
+	@echo "  make publish                         - tag the built commit $(RELEASE_TAG), push the tag, upload $(DIST_DIR)/ as one DRAFT release on $(RELEASE_REPO)"
+	@echo "  output: $(DIST_DIR)/<app>-v$(VERSION).zip and .zip.sha256 for each app"
 
 icon:
 	swift scripts/render-app-icon.swift sendit Sendit/Assets.xcassets/AppIcon.appiconset docs/sendit-icon.png
@@ -385,9 +387,23 @@ sign: gen
 	printf '%s\n' "$$BUILD_COMMIT" > "$(RELEASE_DERIVED_DATA)/$(BUILD_COMMIT_NAME)"; \
 	echo "==> Verified signed universal app: $$APP"
 
-# Notarizes a temporary archive, staples and validates the app, then creates
-# the final downloadable ZIP from that stapled app and a basename checksum.
-dist: sign
+# Builds, notarizes and archives every app in APPS for one release. Each app
+# must be built from the same commit (make sign refuses a dirty tree).
+dist:
+	@$(FAIL_FAST); \
+	rm -rf "$(DIST_DIR)"; \
+	for APP in $(APPS); do \
+		$(MAKE) --no-print-directory dist-app SCHEME="$$APP"; \
+	done; \
+	COMMITS=$$(cat "$(DIST_DIR)"/*.commit | sort -u); \
+	[[ $$(printf '%s\n' "$$COMMITS" | wc -l | tr -d ' ') == 1 ]] || { echo "error: the apps were built from different commits:" >&2; printf '%s\n' "$$COMMITS" >&2; exit 1; }; \
+	echo "==> $(RELEASE_TAG) ready in $(DIST_DIR)/ (commit $$COMMITS):"; \
+	ls -1 "$(DIST_DIR)"
+
+# One app: notarizes a temporary archive, staples and validates the app, then
+# creates the final downloadable ZIP from that stapled app and a basename
+# checksum. Use make dist, which runs this for every app.
+dist-app: sign
 	@$(FAIL_FAST); \
 	for TOOL in xcrun ditto shasum codesign spctl mktemp; do \
 		command -v "$$TOOL" >/dev/null 2>&1 || { echo "error: required tool missing: $$TOOL" >&2; exit 1; }; \
@@ -403,8 +419,8 @@ dist: sign
 		echo "error: notary profile '$(NOTARY_PROFILE)' is unavailable or invalid; run TEAM_ID=$(TEAM_ID) make notary-login" >&2; \
 		exit 1; \
 	fi; \
-	rm -rf "$(DIST_DIR)"; \
 	mkdir -p "$(DIST_DIR)"; \
+	rm -f "$(ZIP_PATH)" "$(CHECKSUM_PATH)" "$(DIST_DIR)/$(BUILD_COMMIT_NAME)"; \
 	TMP_DIR=$$(mktemp -d "$${TMPDIR:-/tmp}/sendit-dist.XXXXXX"); \
 	trap 'rm -rf "$$TMP_DIR"' EXIT; \
 	SUBMISSION_ZIP="$$TMP_DIR/$(ZIP_NAME)"; \
@@ -431,23 +447,33 @@ dist: sign
 	echo "Release artifact: $(ZIP_PATH)"; \
 	echo "Checksum:        $(CHECKSUM_PATH)"
 
-# Tags the commit `make dist` built as <app>-v<X.Y.Z> (e.g. sendit-v1.0.0),
-# pushes the tag, then uploads the artifacts as a DRAFT release on that tag.
-# The commit must already be on $(RELEASE_REMOTE)/$(RELEASE_BRANCH). Safe to
-# rerun after a failure: an existing tag on the same commit is reused.
-# Each app's updater reads the repository's release list and only considers
-# published, non-prerelease releases with its own tag prefix, so nothing
-# reaches users until the draft is published by hand on GitHub. Tag and asset
-# names must stay <app>-v<X.Y.Z> (+ .zip, .zip.sha256).
+# Tags the commit `make dist` built as v<X.Y.Z>, pushes the tag, then uploads
+# every app's archive and checksum as one DRAFT release on that tag. The
+# commit must already be on $(RELEASE_REMOTE)/$(RELEASE_BRANCH). Safe to rerun
+# after a failure: an existing tag on the same commit is reused.
+# Each app's updater reads the repository's release list, takes v<X.Y.Z> tags
+# of published, non-prerelease releases and downloads its own
+# <app>-v<X.Y.Z>.zip, so nothing reaches users until the draft is published
+# by hand on GitHub. Tag and asset names must keep that pattern.
 publish:
 	@$(FAIL_FAST); \
 	command -v gh >/dev/null 2>&1 || { echo 'error: GitHub CLI missing — install it with brew install gh' >&2; exit 1; }; \
-	[[ -f "$(ZIP_PATH)" && -f "$(CHECKSUM_PATH)" && -f "$(DIST_DIR)/$(BUILD_COMMIT_NAME)" ]] || { echo 'error: release artifacts not found in $(DIST_DIR); run TEAM_ID=... make dist$(if $(filter-out Sendit,$(SCHEME)), SCHEME=$(SCHEME)) first' >&2; exit 1; }; \
-	(cd "$(DIST_DIR)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
-	BUNDLED_VERSION=$$(unzip -p "$(ZIP_PATH)" "$(SCHEME).app/Contents/Info.plist" | plutil -extract CFBundleShortVersionString raw -o - -); \
-	[[ "$$BUNDLED_VERSION" == "$(VERSION)" ]] || { echo "error: archive contains version $$BUNDLED_VERSION, project.yml says $(VERSION)" >&2; exit 1; }; \
-	BUILD_COMMIT=$$(cat "$(DIST_DIR)/$(BUILD_COMMIT_NAME)"); \
-	[[ "$$BUILD_COMMIT" =~ ^[0-9a-f]{40}$$ ]] || { echo "error: $(DIST_DIR)/$(BUILD_COMMIT_NAME) does not hold a commit hash" >&2; exit 1; }; \
+	BUILD_COMMIT=''; \
+	ASSETS=(); \
+	for APP in $(APPS); do \
+		PREFIX=$$(printf '%s' "$$APP" | tr '[:upper:]' '[:lower:]'); \
+		ZIP="$$PREFIX-v$(VERSION).zip"; \
+		[[ -f "$(DIST_DIR)/$$ZIP" && -f "$(DIST_DIR)/$$ZIP.sha256" && -f "$(DIST_DIR)/$$PREFIX-v$(VERSION).commit" ]] \
+			|| { echo "error: $$APP release artifacts not found in $(DIST_DIR); run TEAM_ID=... make dist first" >&2; exit 1; }; \
+		(cd "$(DIST_DIR)" && shasum -a 256 -c "$$ZIP.sha256"); \
+		BUNDLED_VERSION=$$(unzip -p "$(DIST_DIR)/$$ZIP" "$$APP.app/Contents/Info.plist" | plutil -extract CFBundleShortVersionString raw -o - -); \
+		[[ "$$BUNDLED_VERSION" == "$(VERSION)" ]] || { echo "error: $$ZIP contains version $$BUNDLED_VERSION, project.yml says $(VERSION)" >&2; exit 1; }; \
+		APP_COMMIT=$$(cat "$(DIST_DIR)/$$PREFIX-v$(VERSION).commit"); \
+		[[ "$$APP_COMMIT" =~ ^[0-9a-f]{40}$$ ]] || { echo "error: $(DIST_DIR)/$$PREFIX-v$(VERSION).commit does not hold a commit hash" >&2; exit 1; }; \
+		[[ -z "$$BUILD_COMMIT" || "$$APP_COMMIT" == "$$BUILD_COMMIT" ]] || { echo "error: $$APP was built from $$APP_COMMIT, not $$BUILD_COMMIT; run make dist again" >&2; exit 1; }; \
+		BUILD_COMMIT="$$APP_COMMIT"; \
+		ASSETS+=("$(DIST_DIR)/$$ZIP" "$(DIST_DIR)/$$ZIP.sha256"); \
+	done; \
 	REMOTE_URL=$$(git remote get-url "$(RELEASE_REMOTE)"); \
 	[[ "$$REMOTE_URL" == *"$(RELEASE_REPO)"* ]] || { echo "error: remote $(RELEASE_REMOTE) is $$REMOTE_URL, not $(RELEASE_REPO)" >&2; exit 1; }; \
 	if gh release view "$(RELEASE_TAG)" --repo "$(RELEASE_REPO)" >/dev/null 2>&1; then \
@@ -462,7 +488,7 @@ publish:
 		[[ "$$LOCAL_TAG_COMMIT" == "$$BUILD_COMMIT" ]] || { echo "error: local tag $(RELEASE_TAG) points at $$LOCAL_TAG_COMMIT, not the built commit $$BUILD_COMMIT" >&2; exit 1; }; \
 	else \
 		echo "==> Tagging $$BUILD_COMMIT as $(RELEASE_TAG)"; \
-		git tag -a "$(RELEASE_TAG)" -m "$(SCHEME) $(VERSION)" "$$BUILD_COMMIT"; \
+		git tag -a "$(RELEASE_TAG)" -m "$(RELEASE_TITLE)" "$$BUILD_COMMIT"; \
 	fi; \
 	REMOTE_TAGS=$$(git ls-remote --tags "$(RELEASE_REMOTE)" "refs/tags/$(RELEASE_TAG)" "refs/tags/$(RELEASE_TAG)^{}"); \
 	if [[ -z "$$REMOTE_TAGS" ]]; then \
@@ -473,6 +499,6 @@ publish:
 		[[ "$$REMOTE_TAG_COMMIT" == "$$BUILD_COMMIT" ]] || { echo "error: tag $(RELEASE_TAG) on $(RELEASE_REMOTE) points at $$REMOTE_TAG_COMMIT, not the built commit $$BUILD_COMMIT" >&2; exit 1; }; \
 		echo "==> Tag $(RELEASE_TAG) already on $(RELEASE_REMOTE)"; \
 	fi; \
-	gh release create "$(RELEASE_TAG)" "$(ZIP_PATH)" "$(CHECKSUM_PATH)" \
-		--repo "$(RELEASE_REPO)" --verify-tag --title "$(SCHEME) $(VERSION)" --generate-notes --draft; \
+	gh release create "$(RELEASE_TAG)" "$${ASSETS[@]}" \
+		--repo "$(RELEASE_REPO)" --verify-tag --title "$(RELEASE_TITLE)" --generate-notes --draft; \
 	echo "Draft release $(RELEASE_TAG) created on $(RELEASE_REPO). Review and publish it on GitHub."

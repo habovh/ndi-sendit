@@ -12,8 +12,12 @@ public struct UpdatesSection: View {
 
     public var body: some View {
         Section("Updates") {
-            Toggle("Check for updates automatically", isOn: $updates.automaticChecksEnabled)
-                .help("Checks the GitHub releases feed once a day.")
+            Picker("Check for updates", selection: $updates.checkFrequency) {
+                ForEach(UpdateCheckFrequency.allCases) { frequency in
+                    Text(frequency.title).tag(frequency)
+                }
+            }
+            .help("How often to check GitHub for a new release. Every release updates both Sendit and Monitorit, even when only one of them changed.")
 
             HStack(spacing: 8) {
                 Text(updates.statusText)
