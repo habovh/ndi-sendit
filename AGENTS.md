@@ -81,7 +81,10 @@
   Release tooling (`sign`, `dist`, `publish`) takes `SCHEME` too: versions
   come from the app's target block in `project.yml`, output goes to
   `dist/<app>/`, tags are `<app>-v<X.Y.Z>`, and `make sign` applies per-app
-  entitlement/usage rules (see `REQUIRED_ENTITLEMENTS`).
+  entitlement/usage rules (see `REQUIRED_ENTITLEMENTS`). `make sign`
+  requires a clean working tree and records the built commit; `make publish`
+  tags that commit (it must be on `origin/main`), pushes the tag, then
+  creates the draft release with `--verify-tag`.
 
 ## Tooling / Environment
 - Xcode 16+ required (Swift 5.10, macOS 14+ deployment target).

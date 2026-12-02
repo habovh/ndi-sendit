@@ -227,7 +227,7 @@ Never commit your Team ID to `project.yml`; pass it through the environment.
 
 ```sh
 # 1. Bump MARKETING_VERSION (and CURRENT_PROJECT_VERSION) in the app's
-#    target block in project.yml.
+#    target block in project.yml, commit, and push to main.
 make gen
 
 # 2. Build, sign, notarize and staple:
@@ -235,13 +235,16 @@ TEAM_ID=ABCDE12345 make dist                    # Sendit
 TEAM_ID=ABCDE12345 make dist SCHEME=Monitorit   # Monitorit
 #    -> dist/<app>/<app>-v<X.Y.Z>.zip and .zip.sha256
 
-# 3. Upload as a DRAFT release tagged <app>-v<X.Y.Z> on habovh/ndi-sendit-monitorit:
+# 3. Tag the built commit <app>-v<X.Y.Z>, push the tag, and upload a DRAFT
+#    release on it to habovh/ndi-sendit-monitorit:
 make publish                    # or: make publish SCHEME=Monitorit
 
 # 4. Review the draft on GitHub and publish it.
 ```
 
-`make sign` stops after a clean universal Developer ID build and checks:
+`make sign` refuses to build from a working tree with uncommitted or
+untracked files, so every release matches a commit. It stops after a clean
+universal Developer ID build and checks:
 signature, hardened runtime, Team ID, the version, that no local paths leak
 into the binary, and the app's own entitlement and privacy rules:
 
@@ -252,9 +255,22 @@ into the binary, and the app's own entitlement and privacy rules:
 
 A new app needs its own row near `REQUIRED_ENTITLEMENTS` in the Makefile;
 `make sign` refuses unknown schemes. `make dist` then notarizes, staples, re-verifies and
-writes the archive and checksum. `make publish` re-verifies the checksum and
-the archived app's version before uploading. None of them tag, push or
-publish anything on their own.
+writes the archive and checksum, plus `<app>-v<X.Y.Z>.commit` with the
+commit that was built (kept locally, never uploaded).
+
+`make publish` re-verifies the checksum and the archived app's version, then:
+
+1. stops if a release for the tag already exists;
+2. checks the built commit is on `origin/main` (push it first otherwise);
+3. creates the annotated tag `<app>-v<X.Y.Z>` on that commit and pushes it,
+   or reuses the tag if it already points there (a rerun after a failed
+   upload), and stops if it points anywhere else;
+4. creates the draft release on that tag with the archive and checksum.
+
+The tag is public as soon as it's pushed, but nothing reaches users until
+you publish the draft. To start over, delete the draft and the tag
+(`git push origin :refs/tags/<tag>` and `git tag -d <tag>`). `RELEASE_REMOTE`
+and `RELEASE_BRANCH` (default `origin`, `main`) change where it looks.
 
 ### How updates reach users
 

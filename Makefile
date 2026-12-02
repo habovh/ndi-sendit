@@ -27,6 +27,10 @@ TEAM_ID             ?=
 NOTARY_PROFILE      ?= SENDIT_NOTARY
 # GitHub repository the in-app updater reads (UpdateController.repository).
 RELEASE_REPO        ?= habovh/ndi-sendit-monitorit
+# Git remote and branch of RELEASE_REPO: make publish tags the built commit,
+# which must already be on this branch, and pushes the tag to this remote.
+RELEASE_REMOTE      ?= origin
+RELEASE_BRANCH      ?= main
 SIGN_IDENTITY       ?= Developer ID Application
 DIST_DIR            := dist/$(APP_PREFIX)
 RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData-$(SCHEME)
@@ -54,6 +58,9 @@ ZIP_NAME      := $(RELEASE_TAG).zip
 CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
 CHECKSUM_PATH := $(DIST_DIR)/$(CHECKSUM_NAME)
+# Commit the release was built from, written by make sign and copied next to
+# the archive by make dist. Not uploaded; make publish tags this commit.
+BUILD_COMMIT_NAME := $(RELEASE_TAG).commit
 
 # Per-app release gate (make sign). Hardened-runtime builds silently lose
 # device access without the entitlement, and TCC kills an app that touches
@@ -92,7 +99,7 @@ help:
 	@echo "  TEAM_ID=ABCDE12345 make notary-login - store notary credentials once"
 	@echo "  TEAM_ID=ABCDE12345 make sign         - clean Developer-ID build + verify"
 	@echo "  TEAM_ID=ABCDE12345 make dist         - sign, notarize, staple, zip, checksum"
-	@echo "  make publish                         - upload $(DIST_DIR)/ as DRAFT release $(RELEASE_TAG) on $(RELEASE_REPO)"
+	@echo "  make publish                         - tag the built commit, push the tag, upload $(DIST_DIR)/ as DRAFT release $(RELEASE_TAG) on $(RELEASE_REPO)"
 	@echo "  add SCHEME=Monitorit to release Monitorit"
 	@echo "  output: $(ZIP_PATH) and $(CHECKSUM_PATH)"
 
@@ -301,9 +308,15 @@ sign: gen
 		echo 'error: TEAM_ID must be a 10-character Apple Developer Team ID' >&2; \
 		exit 1; \
 	fi; \
-	for TOOL in xcodebuild security codesign xcrun lipo mktemp; do \
+	for TOOL in xcodebuild security codesign xcrun lipo mktemp git; do \
 		command -v "$$TOOL" >/dev/null 2>&1 || { echo "error: required tool missing: $$TOOL" >&2; exit 1; }; \
 	done; \
+	if [[ -n "$$(git status --porcelain)" ]]; then \
+		echo 'error: the working tree has uncommitted or untracked files; commit or stash them so the release matches a commit' >&2; \
+		git status --short >&2; \
+		exit 1; \
+	fi; \
+	BUILD_COMMIT=$$(git rev-parse HEAD); \
 	IDENTITIES=$$(security find-identity -v -p codesigning | awk -v team="$(TEAM_ID)" -v kind="$(SIGN_IDENTITY)" 'index($$0, "\"" kind ":") && index($$0, "(" team ")\"") { print $$2 }'); \
 	set -- $$IDENTITIES; \
 	if [[ $$# -ne 1 ]]; then \
@@ -311,7 +324,7 @@ sign: gen
 		exit 1; \
 	fi; \
 	CERT_SHA=$$1; \
-	echo "==> Clean Release build of $(SCHEME) v$(VERSION) ($(BUILD_NUMBER)) for Team $(TEAM_ID)"; \
+	echo "==> Clean Release build of $(SCHEME) v$(VERSION) ($(BUILD_NUMBER)) at $$BUILD_COMMIT for Team $(TEAM_ID)"; \
 	rm -rf "$(RELEASE_DERIVED_DATA)"; \
 	if command -v xcbeautify >/dev/null 2>&1; then \
 		xcodebuild -project "$(PROJECT)" -scheme "$(SCHEME)" -configuration Release \
@@ -368,6 +381,8 @@ sign: gen
 		echo 'error: libndi must not be bundled in the app' >&2; \
 		exit 1; \
 	fi; \
+	[[ "$$(git rev-parse HEAD)" == "$$BUILD_COMMIT" && -z "$$(git status --porcelain)" ]] || { echo 'error: the working tree changed during the build; run make sign again' >&2; exit 1; }; \
+	printf '%s\n' "$$BUILD_COMMIT" > "$(RELEASE_DERIVED_DATA)/$(BUILD_COMMIT_NAME)"; \
 	echo "==> Verified signed universal app: $$APP"
 
 # Notarizes a temporary archive, staples and validates the app, then creates
@@ -412,22 +427,52 @@ dist: sign
 	echo "==> Creating final stapled archive $(ZIP_PATH)"; \
 	ditto -c -k --sequesterRsrc --keepParent "$(SIGNED_APP)" "$(ZIP_PATH)"; \
 	(cd "$(DIST_DIR)" && shasum -a 256 "$(ZIP_NAME)" > "$(CHECKSUM_NAME)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
+	cp "$(RELEASE_DERIVED_DATA)/$(BUILD_COMMIT_NAME)" "$(DIST_DIR)/$(BUILD_COMMIT_NAME)"; \
 	echo "Release artifact: $(ZIP_PATH)"; \
 	echo "Checksum:        $(CHECKSUM_PATH)"
 
-# Uploads the artifacts produced by `make dist` as a DRAFT release tagged
-# <app>-v<X.Y.Z> (e.g. sendit-v1.0.0, monitorit-v1.0.0). Each app's updater
-# reads the repository's release list and only considers published,
-# non-prerelease releases with its own tag prefix, so nothing reaches users
-# until the draft is published by hand on GitHub. Tag and asset names must
-# stay <app>-v<X.Y.Z> (+ .zip, .zip.sha256).
+# Tags the commit `make dist` built as <app>-v<X.Y.Z> (e.g. sendit-v1.0.0),
+# pushes the tag, then uploads the artifacts as a DRAFT release on that tag.
+# The commit must already be on $(RELEASE_REMOTE)/$(RELEASE_BRANCH). Safe to
+# rerun after a failure: an existing tag on the same commit is reused.
+# Each app's updater reads the repository's release list and only considers
+# published, non-prerelease releases with its own tag prefix, so nothing
+# reaches users until the draft is published by hand on GitHub. Tag and asset
+# names must stay <app>-v<X.Y.Z> (+ .zip, .zip.sha256).
 publish:
 	@$(FAIL_FAST); \
 	command -v gh >/dev/null 2>&1 || { echo 'error: GitHub CLI missing — install it with brew install gh' >&2; exit 1; }; \
-	[[ -f "$(ZIP_PATH)" && -f "$(CHECKSUM_PATH)" ]] || { echo 'error: $(ZIP_PATH) and $(CHECKSUM_PATH) not found; run TEAM_ID=... make dist first' >&2; exit 1; }; \
+	[[ -f "$(ZIP_PATH)" && -f "$(CHECKSUM_PATH)" && -f "$(DIST_DIR)/$(BUILD_COMMIT_NAME)" ]] || { echo 'error: release artifacts not found in $(DIST_DIR); run TEAM_ID=... make dist$(if $(filter-out Sendit,$(SCHEME)), SCHEME=$(SCHEME)) first' >&2; exit 1; }; \
 	(cd "$(DIST_DIR)" && shasum -a 256 -c "$(CHECKSUM_NAME)"); \
 	BUNDLED_VERSION=$$(unzip -p "$(ZIP_PATH)" "$(SCHEME).app/Contents/Info.plist" | plutil -extract CFBundleShortVersionString raw -o - -); \
 	[[ "$$BUNDLED_VERSION" == "$(VERSION)" ]] || { echo "error: archive contains version $$BUNDLED_VERSION, project.yml says $(VERSION)" >&2; exit 1; }; \
+	BUILD_COMMIT=$$(cat "$(DIST_DIR)/$(BUILD_COMMIT_NAME)"); \
+	[[ "$$BUILD_COMMIT" =~ ^[0-9a-f]{40}$$ ]] || { echo "error: $(DIST_DIR)/$(BUILD_COMMIT_NAME) does not hold a commit hash" >&2; exit 1; }; \
+	REMOTE_URL=$$(git remote get-url "$(RELEASE_REMOTE)"); \
+	[[ "$$REMOTE_URL" == *"$(RELEASE_REPO)"* ]] || { echo "error: remote $(RELEASE_REMOTE) is $$REMOTE_URL, not $(RELEASE_REPO)" >&2; exit 1; }; \
+	if gh release view "$(RELEASE_TAG)" --repo "$(RELEASE_REPO)" >/dev/null 2>&1; then \
+		echo "error: a release for $(RELEASE_TAG) already exists on $(RELEASE_REPO); delete it or bump the version" >&2; \
+		exit 1; \
+	fi; \
+	echo "==> Checking that $$BUILD_COMMIT is on $(RELEASE_REMOTE)/$(RELEASE_BRANCH)"; \
+	git fetch --quiet "$(RELEASE_REMOTE)" "$(RELEASE_BRANCH)"; \
+	git merge-base --is-ancestor "$$BUILD_COMMIT" "$(RELEASE_REMOTE)/$(RELEASE_BRANCH)" \
+		|| { echo "error: built commit $$BUILD_COMMIT is not on $(RELEASE_REMOTE)/$(RELEASE_BRANCH); push it first" >&2; exit 1; }; \
+	if LOCAL_TAG_COMMIT=$$(git rev-parse -q --verify "refs/tags/$(RELEASE_TAG)^{commit}"); then \
+		[[ "$$LOCAL_TAG_COMMIT" == "$$BUILD_COMMIT" ]] || { echo "error: local tag $(RELEASE_TAG) points at $$LOCAL_TAG_COMMIT, not the built commit $$BUILD_COMMIT" >&2; exit 1; }; \
+	else \
+		echo "==> Tagging $$BUILD_COMMIT as $(RELEASE_TAG)"; \
+		git tag -a "$(RELEASE_TAG)" -m "$(SCHEME) $(VERSION)" "$$BUILD_COMMIT"; \
+	fi; \
+	REMOTE_TAGS=$$(git ls-remote --tags "$(RELEASE_REMOTE)" "refs/tags/$(RELEASE_TAG)" "refs/tags/$(RELEASE_TAG)^{}"); \
+	if [[ -z "$$REMOTE_TAGS" ]]; then \
+		echo "==> Pushing tag $(RELEASE_TAG) to $(RELEASE_REMOTE)"; \
+		git push --quiet "$(RELEASE_REMOTE)" "refs/tags/$(RELEASE_TAG)"; \
+	else \
+		REMOTE_TAG_COMMIT=$$(printf '%s\n' "$$REMOTE_TAGS" | awk '$$2 ~ /\^\{\}$$/ { peeled=$$1 } { plain=$$1 } END { print (peeled != "" ? peeled : plain) }'); \
+		[[ "$$REMOTE_TAG_COMMIT" == "$$BUILD_COMMIT" ]] || { echo "error: tag $(RELEASE_TAG) on $(RELEASE_REMOTE) points at $$REMOTE_TAG_COMMIT, not the built commit $$BUILD_COMMIT" >&2; exit 1; }; \
+		echo "==> Tag $(RELEASE_TAG) already on $(RELEASE_REMOTE)"; \
+	fi; \
 	gh release create "$(RELEASE_TAG)" "$(ZIP_PATH)" "$(CHECKSUM_PATH)" \
-		--repo "$(RELEASE_REPO)" --title "$(SCHEME) $(VERSION)" --generate-notes --draft; \
+		--repo "$(RELEASE_REPO)" --verify-tag --title "$(SCHEME) $(VERSION)" --generate-notes --draft; \
 	echo "Draft release $(RELEASE_TAG) created on $(RELEASE_REPO). Review and publish it on GitHub."
