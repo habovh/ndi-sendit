@@ -416,7 +416,7 @@ dist: sign
 	echo "Checksum:        $(CHECKSUM_PATH)"
 
 # Uploads the artifacts produced by `make dist` as a DRAFT release tagged
-# <app>-v<X.Y.Z> (e.g. sendit-v1.0.0, monitorit-v0.1.0). Each app's updater
+# <app>-v<X.Y.Z> (e.g. sendit-v1.0.0, monitorit-v1.0.0). Each app's updater
 # reads the repository's release list and only considers published,
 # non-prerelease releases with its own tag prefix, so nothing reaches users
 # until the draft is published by hand on GitHub. Tag and asset names must
