@@ -5,7 +5,7 @@
 //   - The NDI SDK ships only dynamic libraries (no static linking allowed per
 //     the license), and the install path is well-known.
 //   - Loading dynamically keeps the Xcode project free of an Objective-C
-//     bridging header and lets Sendit build and launch on machines that
+//     bridging header and lets the apps build and launch on machines that
 //     haven't installed the NDI SDK yet (it surfaces a proper error instead
 //     of failing at load time).
 //
@@ -18,16 +18,16 @@ import Foundation
 // dedicated lifecycle queue, and immutable resolved send functions are called
 // on capture queues. Shutdown awaits sender destruction before mutation or
 // dlclose, providing the external synchronization for this type.
-final class NDILibrary: @unchecked Sendable {
-    static let shared = NDILibrary()
+public final class NDILibrary: @unchecked Sendable {
+    public static let shared = NDILibrary()
 
-    enum LoadError: Error, LocalizedError {
+    public enum LoadError: Error, LocalizedError {
         case libraryMissing
         case unsupportedCPU
         case initializeFailed
         case symbolMissing(String)
 
-        var errorDescription: String? {
+        public var errorDescription: String? {
             switch self {
             case .libraryMissing:
                 return "NDI runtime not found. Install NDI Tools (ndi.video/tools) or the NDI SDK, then check again."
@@ -43,7 +43,7 @@ final class NDILibrary: @unchecked Sendable {
 
     // MARK: State
 
-    private(set) var isLoaded = false
+    public private(set) var isLoaded = false
     private var handle: UnsafeMutableRawPointer?
 
     // Function pointers we actually call.
@@ -75,14 +75,14 @@ final class NDILibrary: @unchecked Sendable {
 
     /// Loads libndi.dylib and resolves the function pointers we need.
     /// Safe to call more than once; subsequent calls are no-ops.
-    func load() throws {
+    public func load() throws {
         if isLoaded { return }
 
         for path in Self.candidatePaths {
             guard FileManager.default.fileExists(atPath: path) else { continue }
             if let h = dlopen(path, RTLD_NOW | RTLD_LOCAL) {
                 handle = h
-                NSLog("[sendit] NDI library loaded from \(path)")
+                sharedKitLog("NDI library loaded from \(path)")
                 break
             }
         }
@@ -103,11 +103,11 @@ final class NDILibrary: @unchecked Sendable {
 
         isLoaded = true
         if let v = version() {
-            NSLog("[sendit] \(v)")
+            sharedKitLog("\(v)")
         }
     }
 
-    func unload() {
+    public func unload() {
         if isLoaded {
             _destroy?()
         }
@@ -123,7 +123,7 @@ final class NDILibrary: @unchecked Sendable {
 
     // MARK: Convenience accessors
 
-    func version() -> String? {
+    public func version() -> String? {
         guard let v = _version?() else { return nil }
         return String(cString: v)
     }

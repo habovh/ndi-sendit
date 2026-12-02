@@ -7,6 +7,7 @@ import Foundation
 import AppKit
 import AVFoundation
 import Combine
+import SharedKit
 
 @MainActor
 final class StreamingController: ObservableObject {

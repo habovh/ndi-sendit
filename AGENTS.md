@@ -5,21 +5,28 @@
 - Project is a macOS menu bar app that shares an audio input (mic, interface,
   virtual device) as an audio-only NDI source (SwiftUI + AppKit). UI calls
   it an "audio source"; only TCC wording says "Microphone" (macOS's term).
-- Primary target: `Sendit`; unit-test target: `SenditTests`.
+- App target: `Sendit`. Shared code: the `SharedKit` local Swift package in
+  `Shared/`, linked statically, which the planned sister app Monitorit
+  (menu bar NDI audio receiver) will also use. Tests: `SharedKitTests`.
 
 ## Repository Layout
 - `project.yml` — xcodegen manifest. Single source of truth for the Xcode project.
-- `Sendit/` — Swift sources, entitlements, Info.plist, Assets.xcassets.
-  - `NDI/` — Runtime loader and C-struct mirrors for libndi.dylib.
+- `Sendit/` — the Sendit app: Swift sources, entitlements, Info.plist, assets.
   - `Capture/` — `AudioStreamer` (AVCaptureSession audio input → NDI).
-  - `Lifecycle/` — termination gate, `LaunchAtLoginController` (SMAppService).
   - `State/` — `StreamingController` (the @MainActor ObservableObject).
-  - `Update/` — self-updater (GitHub Releases check, verified in-place install).
   - `Menu/` — NSStatusItem/NSMenu controller.
   - `UI/` — SwiftUI Settings view and first-launch `OnboardingView`
     (shown once, gated by the `hasCompletedOnboarding` default in AppDelegate;
     closing the window counts as completed).
-- `SenditTests/` — updater logic unit tests.
+- `Shared/` — `SharedKit` Swift package (`Package.swift`, tools 5.10, macOS 14,
+  strict concurrency on), code both apps use:
+  - `Sources/SharedKit/NDI/` — runtime loader, C-struct mirrors, `NDISender`.
+  - `Sources/SharedKit/Update/` — self-updater, configured per app with
+    `UpdateConfiguration` (repository, asset prefix, product name).
+  - `Sources/SharedKit/Lifecycle/` — termination gate,
+    `LaunchAtLoginController` (SMAppService).
+  - `Sources/SharedKit/UI/` — `ChecklistRow` for onboarding windows.
+  - `Tests/SharedKitTests/` — updater logic unit tests.
 - `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
   `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
   original on purpose: SF Symbols must not be used in app icons.
@@ -124,7 +131,12 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
 - Audio-only by design: no ScreenCaptureKit, no camera, no video frames.
   Do not reintroduce them — they bring back Screen Recording / Camera TCC
   prompts and entitlements.
-- `UpdateController` (@MainActor, owned by AppDelegate) self-updates the app:
+- SharedKit stays app-agnostic: no Sendit names, bundle IDs or strings in
+  it; per-app values come in as parameters (e.g. `UpdateConfiguration`).
+  Make only what an app needs `public`. Log through `sharedKitLog(_:)`, which
+  prefixes messages with the host app's name (`[sendit]`).
+- `UpdateController` (@MainActor, owned by AppDelegate, created with
+  Sendit's `UpdateConfiguration`) self-updates the app:
   checks `releases/latest` for repo `habovh/ndi-sendit` daily and on demand,
   then downloads the release zip, verifies sha256 + `codesign --verify` +
   Team ID match (ad-hoc dev builds accept any Developer ID team), swaps the
@@ -134,7 +146,8 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   the updater resolves them by that convention.
 - `NDILibrary` is a singleton that dlopen's libndi.dylib. All NDI C entry
   points are resolved via `dlsym` and stored as `@convention(c)` function
-  pointers in `NDITypes.swift`. Do not introduce a bridging header.
+  pointers in `Shared/Sources/SharedKit/NDI/NDITypes.swift`. Do not
+  introduce a bridging header.
 - `NDISender` creation and destruction run on its dedicated off-main lifecycle
   queue. Graceful teardown awaits explicit destruction after callback drains;
   RAII provides a defensive off-main fallback. One sender for the audio
@@ -215,7 +228,8 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
 ## Change Safety Checklist (for agents)
 - Run `make gen && make build` after code changes.
 - If you modify any file under `Sendit/` you usually don't need to re-run
-  `make gen`; xcodegen picks up files by path. Re-run it when adding a new
+  `make gen`; xcodegen picks up files by path. Files under `Shared/` are
+  picked up by Swift Package Manager automatically. Re-run it when adding a new
   file AND you don't see it in Xcode, or when editing `project.yml`.
 - The app is unreleased: `UserDefaults` keys may be renamed freely for now.
   Once a release ships, add migration logic in `StreamingController.init`
@@ -233,7 +247,10 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   entitlement.
 - If you change entitlements, re-verify microphone capture in a fresh `.app`.
 - Never introduce a bridging header for NDI. If you need a new NDI symbol,
-  add the typealias to `NDITypes.swift` and `dlsym` it in `NDILibrary.swift`.
+  add the typealias to `NDITypes.swift` and `dlsym` it in `NDILibrary.swift`
+  (both in `Shared/Sources/SharedKit/NDI/`).
+- After changing `Shared/`, also run `swift test --package-path Shared` (or
+  `make test`) and keep it warning-free.
 
 ## Commit / PR Notes (If Requested)
 - Summarize user-visible behavior changes.

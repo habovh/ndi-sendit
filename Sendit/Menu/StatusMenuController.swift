@@ -5,6 +5,7 @@
 import Foundation
 import AppKit
 import Combine
+import SharedKit
 
 @MainActor
 final class StatusMenuController: NSObject, NSMenuDelegate {

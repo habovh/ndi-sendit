@@ -8,19 +8,19 @@ import Foundation
 /// Strict X.Y.Z version. Pre-release/build suffixes are rejected on purpose:
 /// release tags are plain semver (`v0.2.1`) and anything else should never
 /// be offered as an update.
-struct SemanticVersion: Comparable, Equatable, CustomStringConvertible, Sendable {
-    let major: Int
-    let minor: Int
-    let patch: Int
+public struct SemanticVersion: Comparable, Equatable, CustomStringConvertible, Sendable {
+    public let major: Int
+    public let minor: Int
+    public let patch: Int
 
-    init(major: Int, minor: Int, patch: Int) {
+    public init(major: Int, minor: Int, patch: Int) {
         self.major = major
         self.minor = minor
         self.patch = patch
     }
 
     /// Accepts "0.3.0" or "v0.3.0".
-    init?(_ raw: String) {
+    public init?(_ raw: String) {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix("v") || text.hasPrefix("V") {
             text = String(text.dropFirst())
@@ -33,13 +33,13 @@ struct SemanticVersion: Comparable, Equatable, CustomStringConvertible, Sendable
         self.init(major: major, minor: minor, patch: patch)
     }
 
-    static func < (lhs: SemanticVersion, rhs: SemanticVersion) -> Bool {
+    public static func < (lhs: SemanticVersion, rhs: SemanticVersion) -> Bool {
         if lhs.major != rhs.major { return lhs.major < rhs.major }
         if lhs.minor != rhs.minor { return lhs.minor < rhs.minor }
         return lhs.patch < rhs.patch
     }
 
-    var description: String { "\(major).\(minor).\(patch)" }
+    public var description: String { "\(major).\(minor).\(patch)" }
 }
 
 /// Subset of the GitHub Releases API payload the updater needs.
@@ -70,14 +70,14 @@ struct UpdateReleaseInfo: Decodable, Equatable {
 }
 
 /// A concrete, installable update resolved from a release.
-struct AvailableUpdate: Equatable, Sendable {
-    let version: SemanticVersion
-    let tagName: String
-    let releasePageURL: URL
-    let zipAssetName: String
-    let zipAssetURL: URL
+public struct AvailableUpdate: Equatable, Sendable {
+    public let version: SemanticVersion
+    public let tagName: String
+    public let releasePageURL: URL
+    public let zipAssetName: String
+    public let zipAssetURL: URL
     /// Companion `<zip>.sha256` asset, when the release publishes one.
-    let checksumAssetURL: URL?
+    public let checksumAssetURL: URL?
 }
 
 enum UpdateLogic {
@@ -86,7 +86,8 @@ enum UpdateLogic {
     /// `currentVersion`, and resolves its download assets.
     static func availableUpdate(
         from release: UpdateReleaseInfo,
-        currentVersion: SemanticVersion
+        currentVersion: SemanticVersion,
+        configuration: UpdateConfiguration
     ) -> AvailableUpdate? {
         guard !release.draft, !release.prerelease else { return nil }
         guard let version = SemanticVersion(release.tagName), version > currentVersion else {
@@ -95,7 +96,7 @@ enum UpdateLogic {
 
         // Prefer the canonical Makefile artifact name; fall back to the only
         // zip in the release. Refuse ambiguity rather than guessing.
-        let canonicalName = "sendit-v\(version).zip"
+        let canonicalName = configuration.zipAssetName(for: version)
         let zipAssets = release.assets.filter { $0.name.hasSuffix(".zip") }
         let zipAsset: UpdateReleaseInfo.Asset?
         if let canonical = zipAssets.first(where: { $0.name == canonicalName }) {

@@ -2,6 +2,7 @@
 // Minimal preferences UI. Exposed via the Settings scene in SenditApp.
 
 import SwiftUI
+import SharedKit
 
 struct SettingsView: View {
     @ObservedObject var controller: StreamingController

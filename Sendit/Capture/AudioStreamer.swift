@@ -31,6 +31,7 @@ import Foundation
 // confined to sessionQueue, so the preconcurrency import is sound.
 @preconcurrency import AVFoundation
 import CoreMedia
+import SharedKit
 
 struct AudioSource: Identifiable, Equatable {
     static let systemDefaultID = "__sendit_system_default_audio_source__"

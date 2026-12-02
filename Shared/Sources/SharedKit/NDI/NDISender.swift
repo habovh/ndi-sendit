@@ -7,15 +7,15 @@
 import Foundation
 import CoreMedia
 
-final class NDISender: @unchecked Sendable {
+public final class NDISender: @unchecked Sendable {
     /// Sender creation/destruction is serialized here, never on the main
     /// thread. Audio sends remain inline on the capture delivery queue.
     private static let lifecycleQueue = DispatchQueue(
-        label: "io.becker.ndi-sendit.ndi-sender-lifecycle",
+        label: "\(Bundle.main.bundleIdentifier ?? "SharedKit").ndi-sender-lifecycle",
         qos: .userInitiated
     )
 
-    let name: String
+    public let name: String
     private let handle: OpaquePointer
     private let lib: NDILibrary
     private let destructionState = DestructionState()
@@ -24,11 +24,11 @@ final class NDISender: @unchecked Sendable {
         dispatchPrecondition(condition: .onQueue(Self.lifecycleQueue))
         precondition(!Thread.isMainThread)
         guard lib.isLoaded else {
-            NSLog("[sendit] NDISender: library not loaded")
+            sharedKitLog("NDISender: library not loaded")
             return nil
         }
         guard let h = lib.createSender(name: name) else {
-            NSLog("[sendit] NDISender: createSender failed for \(name)")
+            sharedKitLog("NDISender: createSender failed for \(name)")
             return nil
         }
         self.name = name
@@ -36,7 +36,7 @@ final class NDISender: @unchecked Sendable {
         self.lib = lib
     }
 
-    static func create(name: String, lib: NDILibrary = .shared) async -> NDISender? {
+    public static func create(name: String, lib: NDILibrary = .shared) async -> NDISender? {
         await withCheckedContinuation { continuation in
             lifecycleQueue.async {
                 continuation.resume(returning: NDISender(name: name, lib: lib))
@@ -47,7 +47,7 @@ final class NDISender: @unchecked Sendable {
     /// Must be awaited by normal lifecycle teardown. AudioStreamer first
     /// stops capture and drains its callback queue, establishing that no send can
     /// overlap this off-main destruction or a subsequent global NDI unload.
-    func destroy() async {
+    public func destroy() async {
         guard destructionState.beginDestroy() else { return }
         let resources = SenderResources(handle: handle, lib: lib)
         await withCheckedContinuation { continuation in
@@ -73,7 +73,7 @@ final class NDISender: @unchecked Sendable {
     /// Replaces the XML elements sent to receivers when they connect, and
     /// pushes them to receivers that are already connected. Call it from the
     /// queue that sends audio so it never overlaps destruction.
-    func publishMetadata(_ elements: [String]) {
+    public func publishMetadata(_ elements: [String]) {
         lib.clearConnectionMetadata(handle)
         for xml in elements {
             lib.addConnectionMetadata(handle, xml: xml)
@@ -82,7 +82,7 @@ final class NDISender: @unchecked Sendable {
     }
 
     /// Returns how many NDI receivers are currently subscribed.
-    var connectionCount: Int32 {
+    public var connectionCount: Int32 {
         lib.connectionCount(handle, timeoutMs: 0)
     }
 
@@ -92,7 +92,7 @@ final class NDISender: @unchecked Sendable {
     /// Accepts 16-bit or float, interleaved or planar; we normalize to planar Float32.
     /// Returns false when the buffer's PCM layout is unsupported.
     @discardableResult
-    func sendAudio(sampleBuffer: CMSampleBuffer) -> Bool {
+    public func sendAudio(sampleBuffer: CMSampleBuffer) -> Bool {
         guard let audio = NDIAudioFrame(sampleBuffer: sampleBuffer) else { return false }
         return sendAudio(audio)
     }

@@ -18,6 +18,12 @@ settings:
     CODE_SIGN_IDENTITY: "-"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 
+packages:
+  # Code shared with the upcoming Monitorit app (NDI loader, updater,
+  # lifecycle helpers, onboarding UI). Linked statically.
+  SharedKit:
+    path: Shared
+
 targets:
   Sendit:
     type: application
@@ -28,6 +34,8 @@ targets:
           - "**/.DS_Store"
     resources:
       - Sendit/Assets.xcassets
+    dependencies:
+      - package: SharedKit
     entitlements:
       path: Sendit/Sendit.entitlements
       properties:
@@ -64,24 +72,11 @@ targets:
           STRIP_STYLE: debugging
           STRIP_SWIFT_SYMBOLS: NO
 
-  SenditTests:
-    type: bundle.unit-test
-    platform: macOS
-    sources:
-      - path: SenditTests
-    dependencies:
-      - target: Sendit
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.becker.ndi-sendit.tests
-        GENERATE_INFOPLIST_FILE: YES
-
 schemes:
   Sendit:
     build:
       targets:
         Sendit: all
-        SenditTests: [test]
     test:
       targets:
-        - SenditTests
+        - package: SharedKit/SharedKitTests

@@ -8,25 +8,27 @@ import Foundation
 import ServiceManagement
 
 @MainActor
-final class LaunchAtLoginController: ObservableObject {
-    @Published private(set) var status: SMAppService.Status = SMAppService.mainApp.status
-    @Published private(set) var lastError: String?
+public final class LaunchAtLoginController: ObservableObject {
+    @Published public private(set) var status: SMAppService.Status = SMAppService.mainApp.status
+    @Published public private(set) var lastError: String?
+
+    public init() {}
 
     /// Registered, whether or not the user still has to approve it.
-    var isEnabled: Bool {
+    public var isEnabled: Bool {
         status == .enabled || status == .requiresApproval
     }
 
     /// Registered but disabled in System Settings → Login Items.
-    var requiresApproval: Bool {
+    public var requiresApproval: Bool {
         status == .requiresApproval
     }
 
-    func refresh() {
+    public func refresh() {
         status = SMAppService.mainApp.status
     }
 
-    func setEnabled(_ enabled: Bool) {
+    public func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         do {
             if enabled {
@@ -36,13 +38,13 @@ final class LaunchAtLoginController: ObservableObject {
             }
             lastError = nil
         } catch {
-            NSLog("[sendit] launch at login \(enabled ? "register" : "unregister") failed: \(error.localizedDescription)")
+            sharedKitLog("launch at login \(enabled ? "register" : "unregister") failed: \(error.localizedDescription)")
             lastError = error.localizedDescription
         }
         refresh()
     }
 
-    func openLoginItemsSettings() {
+    public func openLoginItemsSettings() {
         SMAppService.openSystemSettingsLoginItems()
     }
 }

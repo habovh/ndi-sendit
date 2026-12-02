@@ -17,9 +17,9 @@ import AppKit
 import CryptoKit
 
 @MainActor
-final class UpdateController: ObservableObject {
+public final class UpdateController: ObservableObject {
 
-    enum Phase: Equatable {
+    public enum Phase: Equatable {
         case idle
         case checking
         case upToDate
@@ -33,24 +33,25 @@ final class UpdateController: ObservableObject {
         static let lastUpdateCheckDate = "lastUpdateCheckDate"
     }
 
-    static let repository = "habovh/ndi-sendit"
     private static let checkInterval: TimeInterval = 60 * 60 * 24
-    private static let staleBundlePrefix = ".sendit-old-"
 
-    @Published private(set) var phase: Phase = .idle
-    @Published private(set) var lastCheckDate: Date?
-    @Published var automaticChecksEnabled: Bool {
+    public let configuration: UpdateConfiguration
+
+    @Published public private(set) var phase: Phase = .idle
+    @Published public private(set) var lastCheckDate: Date?
+    @Published public var automaticChecksEnabled: Bool {
         didSet {
             UserDefaults.standard.set(automaticChecksEnabled, forKey: Keys.automaticUpdateChecks)
         }
     }
 
-    let currentVersionString: String
+    public let currentVersionString: String
     private let currentVersion: SemanticVersion?
     private var automaticCheckTask: Task<Void, Never>?
     private var isInstalling = false
 
-    init() {
+    public init(configuration: UpdateConfiguration) {
+        self.configuration = configuration
         let d = UserDefaults.standard
         self.automaticChecksEnabled = d.object(forKey: Keys.automaticUpdateChecks) as? Bool ?? true
         self.lastCheckDate = d.object(forKey: Keys.lastUpdateCheckDate) as? Date
@@ -67,7 +68,7 @@ final class UpdateController: ObservableObject {
 
     /// Long-lived loop: runs a check when one is due, then re-evaluates
     /// hourly so toggling the preference takes effect without a relaunch.
-    func startAutomaticChecks() {
+    public func startAutomaticChecks() {
         guard automaticCheckTask == nil else { return }
         automaticCheckTask = Task { @MainActor [weak self] in
             // Let boot (NDI load, permission probes) settle first.
@@ -95,7 +96,7 @@ final class UpdateController: ObservableObject {
 
     // MARK: Check
 
-    func checkForUpdates(userInitiated: Bool) async {
+    public func checkForUpdates(userInitiated: Bool) async {
         if case .installing = phase { return }
         if userInitiated { phase = .checking }
 
@@ -108,14 +109,18 @@ final class UpdateController: ObservableObject {
                 phase = .failed("Current version \"\(currentVersionString)\" is not comparable.")
                 return
             }
-            if let update = UpdateLogic.availableUpdate(from: release, currentVersion: currentVersion) {
+            if let update = UpdateLogic.availableUpdate(
+                from: release,
+                currentVersion: currentVersion,
+                configuration: configuration
+            ) {
                 phase = .available(update)
-                NSLog("[sendit] update available: \(update.tagName) (current \(currentVersion))")
+                sharedKitLog("update available: \(update.tagName) (current \(currentVersion))")
             } else {
                 phase = userInitiated ? .upToDate : .idle
             }
         } catch {
-            NSLog("[sendit] update check failed: \(error.localizedDescription)")
+            sharedKitLog("update check failed: \(error.localizedDescription)")
             if userInitiated {
                 phase = .failed("Update check failed: \(error.localizedDescription)")
             }
@@ -124,12 +129,12 @@ final class UpdateController: ObservableObject {
     }
 
     private func fetchLatestRelease() async throws -> UpdateReleaseInfo {
-        guard let url = URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest") else {
+        guard let url = URL(string: "https://api.github.com/repos/\(configuration.repository)/releases/latest") else {
             throw UpdateError.internalFailure("invalid releases URL")
         }
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Sendit/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -140,9 +145,13 @@ final class UpdateController: ObservableObject {
         return try JSONDecoder().decode(UpdateReleaseInfo.self, from: data)
     }
 
+    private var userAgent: String {
+        "\(configuration.productName)/\(currentVersionString)"
+    }
+
     // MARK: Install
 
-    func installAvailableUpdate() {
+    public func installAvailableUpdate() {
         guard case .available(let update) = phase, !isInstalling else { return }
         isInstalling = true
         Task { @MainActor [weak self] in
@@ -151,7 +160,7 @@ final class UpdateController: ObservableObject {
                 try await self.install(update)
                 // Success ends in relaunch; this line is never reached.
             } catch {
-                NSLog("[sendit] update install failed: \(error.localizedDescription)")
+                sharedKitLog("update install failed: \(error.localizedDescription)")
                 self.phase = .failed(error.localizedDescription)
             }
             self.isInstalling = false
@@ -185,7 +194,7 @@ final class UpdateController: ObservableObject {
         if let checksumAssetURL = update.checksumAssetURL {
             try await verifyChecksum(zipURL: zipURL, checksumAssetURL: checksumAssetURL, assetName: update.zipAssetName)
         } else {
-            NSLog("[sendit] release \(update.tagName) publishes no .sha256 asset; relying on signature checks")
+            sharedKitLog("release \(update.tagName) publishes no .sha256 asset; relying on signature checks")
         }
 
         let extractDir = stagingDir.appendingPathComponent("extracted", isDirectory: true)
@@ -201,7 +210,7 @@ final class UpdateController: ObservableObject {
 
         phase = .installing("Installing \(update.tagName)…")
         let parkedOld = bundleURL.deletingLastPathComponent()
-            .appendingPathComponent("\(Self.staleBundlePrefix)\(ProcessInfo.processInfo.processIdentifier).app")
+            .appendingPathComponent("\(configuration.staleBundlePrefix)\(ProcessInfo.processInfo.processIdentifier).app")
         try fm.moveItem(at: bundleURL, to: parkedOld)
         do {
             try fm.moveItem(at: newApp, to: bundleURL)
@@ -216,7 +225,7 @@ final class UpdateController: ObservableObject {
         try? fm.removeItem(at: parkedOld)
 
         phase = .installing("Relaunching…")
-        NSLog("[sendit] installed \(update.tagName); relaunching")
+        sharedKitLog("installed \(update.tagName); relaunching")
         try scheduleRelaunch(of: bundleURL)
         // Graceful path: stops streams, destroys senders, unloads NDI.
         NSApp.terminate(nil)
@@ -226,7 +235,7 @@ final class UpdateController: ObservableObject {
 
     private func download(_ remote: URL, to destination: URL) async throws -> URL {
         var request = URLRequest(url: remote)
-        request.setValue("Sendit/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 300
         let (temporary, response) = try await URLSession.shared.download(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -240,7 +249,7 @@ final class UpdateController: ObservableObject {
 
     private func verifyChecksum(zipURL: URL, checksumAssetURL: URL, assetName: String) async throws {
         var request = URLRequest(url: checksumAssetURL)
-        request.setValue("Sendit/\(currentVersionString)", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200,
@@ -339,7 +348,7 @@ final class UpdateController: ObservableObject {
             at: parent,
             includingPropertiesForKeys: nil
         ) else { return }
-        for entry in entries where entry.lastPathComponent.hasPrefix(Self.staleBundlePrefix)
+        for entry in entries where entry.lastPathComponent.hasPrefix(configuration.staleBundlePrefix)
             && entry.pathExtension == "app" {
             try? FileManager.default.removeItem(at: entry)
         }

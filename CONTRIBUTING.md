@@ -25,10 +25,17 @@ must not be edited by hand: `make gen` overwrites them.
 make gen        # generate Sendit.xcodeproj from project.yml
 make build      # Debug build
 make run        # Debug build, then launch it
-make test       # unit tests
+make test       # unit tests (SharedKit), via the Sendit scheme
 make install    # Release build copied to ~/Applications, then launched
 make kill       # quit the running app
 make strict-concurrency   # build with complete Swift concurrency checking
+```
+
+The shared package can also be built and tested on its own, without Xcode's
+project:
+
+```sh
+swift test --package-path Shared
 ```
 
 There's no linter; treat compiler warnings (including strict concurrency) as
@@ -83,11 +90,28 @@ AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32)
                           NDI on the LAN
 ```
 
+The code is split in two:
+
+- `Shared/` is **SharedKit**, a local Swift package linked statically into
+  the app. It holds what Sendit and the planned sister app Monitorit (a menu
+  bar NDI audio receiver) both need, and must stay free of app-specific
+  names: per-app values are passed in, like the updater's
+  `UpdateConfiguration`.
+- `Sendit/` is the Sendit app itself.
+
+In SharedKit:
+
 - `NDI/NDILibrary` loads libndi with `dlopen`/`dlsym`: no bridging header,
   no static linking. New NDI functions get a typealias in `NDITypes.swift`
   and a `dlsym` in `NDILibrary.swift`.
 - `NDI/NDISender` wraps one NDI sender (audio only, no clocking). Creation
   and destruction run on a dedicated background queue.
+- `Update/` is the self-updater (see [Releases](#releases)).
+- `Lifecycle/` holds the termination gate and launch at login.
+- `UI/ChecklistRow` is the onboarding checklist line.
+
+In the app:
+
 - `Capture/AudioStreamer` owns the sender and, while needed, an
   `AVCaptureSession`. It announces the source immediately, polls NDI's
   connection count every 250 ms, opens the input when a receiver connects and
@@ -99,8 +123,6 @@ AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32)
   start/stop lifecycle.
 - `Menu/StatusMenuController` builds the menu bar item and menu.
 - `UI/` holds Settings and the first-launch onboarding window.
-- `Update/` is the self-updater (see [Releases](#releases)).
-- `Lifecycle/` holds the termination gate and launch at login.
 
 ### Menu bar icon states
 

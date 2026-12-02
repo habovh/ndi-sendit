@@ -1,7 +1,19 @@
 import XCTest
-@testable import Sendit
+@testable import SharedKit
 
 final class UpdateLogicTests: XCTestCase {
+
+    /// Sendit's real values, so asset-name expectations match `make dist`.
+    private static let configuration = UpdateConfiguration(
+        repository: "habovh/ndi-sendit",
+        assetPrefix: "sendit",
+        productName: "Sendit"
+    )
+
+    func testConfigurationDerivesAssetAndParkedBundleNames() {
+        XCTAssertEqual(Self.configuration.zipAssetName(for: SemanticVersion("1.2.3")!), "sendit-v1.2.3.zip")
+        XCTAssertEqual(Self.configuration.staleBundlePrefix, ".sendit-old-")
+    }
 
     // MARK: SemanticVersion
 
@@ -52,7 +64,8 @@ final class UpdateLogicTests: XCTestCase {
     func testNewerReleaseWithCanonicalAssetsIsInstallable() {
         let update = UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.0", assetNames: ["sendit-v0.3.0.zip", "sendit-v0.3.0.zip.sha256"]),
-            currentVersion: SemanticVersion("0.2.1")!
+            currentVersion: SemanticVersion("0.2.1")!,
+            configuration: Self.configuration
         )
 
         XCTAssertEqual(update?.version, SemanticVersion("0.3.0"))
@@ -66,19 +79,23 @@ final class UpdateLogicTests: XCTestCase {
 
         XCTAssertNil(UpdateLogic.availableUpdate(
             from: release(tag: "v0.2.1", assetNames: ["sendit-v0.2.1.zip"]),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.0", assetNames: ["sendit-v0.3.0.zip"]),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.1", draft: true, assetNames: assets),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.1", prerelease: true, assetNames: assets),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         ))
     }
 
@@ -87,18 +104,21 @@ final class UpdateLogicTests: XCTestCase {
 
         let sole = UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.0", assetNames: ["renamed-artifact.zip"]),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         )
         XCTAssertEqual(sole?.zipAssetName, "renamed-artifact.zip")
         XCTAssertNil(sole?.checksumAssetURL)
 
         XCTAssertNil(UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.0", assetNames: ["a.zip", "b.zip"]),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         ))
         XCTAssertNil(UpdateLogic.availableUpdate(
             from: release(tag: "v0.3.0", assetNames: ["notes.txt"]),
-            currentVersion: current
+            currentVersion: current,
+            configuration: Self.configuration
         ))
     }
 
@@ -108,7 +128,8 @@ final class UpdateLogicTests: XCTestCase {
                 tag: "v0.3.0",
                 assetNames: ["sendit-v0.3.0.zip", "sendit-v0.2.1.zip.sha256"]
             ),
-            currentVersion: SemanticVersion("0.2.1")!
+            currentVersion: SemanticVersion("0.2.1")!,
+            configuration: Self.configuration
         )
         XCTAssertNil(update?.checksumAssetURL)
     }

@@ -4,6 +4,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import SharedKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -11,7 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let hasCompletedOnboardingKey = "hasCompletedOnboarding"
 
     let streamingController = StreamingController()
-    let updateController = UpdateController()
+    let updateController = UpdateController(configuration: UpdateConfiguration(
+        repository: "habovh/ndi-sendit",
+        // Must match the Makefile's ZIP_NAME (sendit-v<X.Y.Z>.zip).
+        assetPrefix: "sendit",
+        productName: "Sendit"
+    ))
     let launchAtLoginController = LaunchAtLoginController()
 
     private var menuController: StatusMenuController?
