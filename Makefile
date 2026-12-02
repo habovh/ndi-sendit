@@ -9,7 +9,10 @@ SHELL := /bin/bash
 FAIL_FAST := set -eu -o pipefail
 
 PROJECT       := Sendit.xcodeproj
-SCHEME        := Sendit
+# App to build/run/install: Sendit (default) or Monitorit, e.g.
+#   make run SCHEME=Monitorit
+# Release tooling (sign/dist/publish) currently targets Sendit only.
+SCHEME        ?= Sendit
 CONFIGURATION ?= Debug
 DESTINATION   := platform=macOS
 INSTALL_DIR   ?= $(HOME)/Applications
@@ -57,9 +60,10 @@ help:
 	@echo "make test               - run unit tests"
 	@echo "make strict-concurrency - build with complete Swift concurrency checks"
 	@echo "make run                - build Debug and launch the app (extra launch arguments: RUN_ARGS=\"...\")"
-	@echo "make kill               - terminate any running Sendit process"
+	@echo "make kill               - terminate any running $(SCHEME) process"
 	@echo "make install            - build Release and copy the app to $(INSTALL_DIR)"
 	@echo "make uninstall          - remove the app from $(INSTALL_DIR)"
+	@echo "  add SCHEME=Monitorit to build, run, test, install or kill Monitorit"
 	@echo "make reset-tcc          - clear stale local-development microphone grants"
 	@echo "make clean              - xcodebuild clean"
 	@echo ""
@@ -139,11 +143,15 @@ install: gen
 	rm -rf "$(INSTALL_DIR)/$(SCHEME).app"; \
 	cp -R "$$APP_PATH" "$(INSTALL_DIR)/$(SCHEME).app"; \
 	echo "Installed to $(INSTALL_DIR)/$(SCHEME).app"; \
-	echo "Resetting TCC so the fresh cdhash gets a clean microphone grant…"; \
-	tccutil reset Microphone io.becker.ndi-sendit >/dev/null 2>&1 || true; \
+	if [[ "$(SCHEME)" == "Sendit" ]]; then \
+		echo "Resetting TCC so the fresh cdhash gets a clean microphone grant…"; \
+		tccutil reset Microphone io.becker.ndi-sendit >/dev/null 2>&1 || true; \
+	fi; \
 	open "$(INSTALL_DIR)/$(SCHEME).app"; \
-	echo ""; \
-	echo "Click the menubar icon → Share Microphone → Allow when macOS prompts."
+	if [[ "$(SCHEME)" == "Sendit" ]]; then \
+		echo ""; \
+		echo "Click the menubar icon → Share Audio Source → Allow when macOS prompts."; \
+	fi
 
 uninstall:
 	@$(FAIL_FAST); \

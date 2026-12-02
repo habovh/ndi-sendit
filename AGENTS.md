@@ -5,9 +5,11 @@
 - Project is a macOS menu bar app that shares an audio input (mic, interface,
   virtual device) as an audio-only NDI source (SwiftUI + AppKit). UI calls
   it an "audio source"; only TCC wording says "Microphone" (macOS's term).
-- App target: `Sendit`. Shared code: the `SharedKit` local Swift package in
-  `Shared/`, linked statically, which the planned sister app Monitorit
-  (menu bar NDI audio receiver) will also use. Tests: `SharedKitTests`.
+- App targets: `Sendit` and its sister app `Monitorit` (menu bar NDI audio
+  receiver; skeleton so far: discovery and source selection, no playback
+  yet). Shared code: the `SharedKit` local Swift package in `Shared/`,
+  linked statically into both. Tests: `SharedKitTests`, run from either
+  scheme.
 
 ## Repository Layout
 - `project.yml` — xcodegen manifest. Single source of truth for the Xcode project.
@@ -18,22 +20,40 @@
   - `UI/` — SwiftUI Settings view and first-launch `OnboardingView`
     (shown once, gated by the `hasCompletedOnboarding` default in AppDelegate;
     closing the window counts as completed).
+- `Monitorit/` — the Monitorit app (bundle ID `io.becker.ndi-monitorit`,
+  versioned separately in `project.yml`).
+  - `State/` — `MonitorController` (@MainActor: NDI runtime, discovered
+    sources, persisted `selectedSourceName`).
+  - `Menu/` — menubar item: sources grouped by machine, selection.
+  - `UI/` — Settings and first-launch `OnboardingView`.
+  - Monitorit uses no microphone: no audio-input entitlement, no
+    `NSMicrophoneUsageDescription`. It declares
+    `NSLocalNetworkUsageDescription` for NDI discovery.
+  - Its updater isn't wired up yet: both apps would share one GitHub repo,
+    and `releases/latest` can only point at one app's release. Decide
+    per-app tags (or a separate repo) before adding it.
 - `Shared/` — `SharedKit` Swift package (`Package.swift`, tools 5.10, macOS 14,
   strict concurrency on), code both apps use:
-  - `Sources/SharedKit/NDI/` — runtime loader, C-struct mirrors, `NDISender`.
+  - `Sources/SharedKit/NDI/` — runtime loader, C-struct mirrors, `NDISender`,
+    `NDISourceFinder` (discovery on its own queue, delivers sorted
+    `NDISource` lists on the main actor). Find/receive entry points are
+    resolved with `try?` (`NDILibrary.supportsReceiving`), so a runtime
+    without them never breaks Sendit.
   - `Sources/SharedKit/Update/` — self-updater, configured per app with
     `UpdateConfiguration` (repository, asset prefix, product name).
   - `Sources/SharedKit/Lifecycle/` — termination gate,
     `LaunchAtLoginController` (SMAppService).
   - `Sources/SharedKit/UI/` — `ChecklistRow` for onboarding windows.
-  - `Tests/SharedKitTests/` — updater logic unit tests.
+  - `Tests/SharedKitTests/` — updater logic and `NDISource` name tests.
 - `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
   `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
   original on purpose: SF Symbols must not be used in app icons.
 - `README.md` — end-user facing (what Sendit is, install, usage). Keep
   developer details in `CONTRIBUTING.md` (build, debug, architecture,
   releases).
-- `Makefile` — `make gen | open | build | release | run | clean`.
+- `Makefile` — `make gen | open | build | release | run | clean`. Targets act
+  on Sendit; pass `SCHEME=Monitorit` to build/run/install/kill Monitorit.
+  Release tooling (`sign`, `dist`, `publish`) is Sendit-only for now.
 
 ## Tooling / Environment
 - Xcode 16+ required (Swift 5.10, macOS 14+ deployment target).

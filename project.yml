@@ -72,11 +72,66 @@ targets:
           STRIP_STYLE: debugging
           STRIP_SWIFT_SYMBOLS: NO
 
+  # Sister app: listens to the audio of an NDI source. No microphone, no
+  # audio-input entitlement. Versioned separately from Sendit.
+  Monitorit:
+    type: application
+    platform: macOS
+    sources:
+      - path: Monitorit
+        excludes:
+          - "**/.DS_Store"
+    dependencies:
+      - package: SharedKit
+    entitlements:
+      path: Monitorit/Monitorit.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+        com.apple.security.cs.disable-library-validation: true
+        com.apple.security.network.server: true
+        com.apple.security.network.client: true
+    info:
+      path: Monitorit/Info.plist
+      properties:
+        CFBundleName: $(PRODUCT_NAME)
+        CFBundleDisplayName: Monitorit
+        CFBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        LSUIElement: true
+        NSHighResolutionCapable: true
+        NSLocalNetworkUsageDescription: "Monitorit looks for NDI sources on your local network so you can listen to them."
+        NSHumanReadableCopyright: "Monitorit is independent software. NDI® is a registered trademark of Vizrt NDI AB."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.becker.ndi-monitorit
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        COMBINE_HIDPI_IMAGES: YES
+      configs:
+        Debug:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: YES
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: debugging
+          STRIP_SWIFT_SYMBOLS: NO
+
 schemes:
   Sendit:
     build:
       targets:
         Sendit: all
+    test:
+      targets:
+        - package: SharedKit/SharedKitTests
+  Monitorit:
+    build:
+      targets:
+        Monitorit: all
     test:
       targets:
         - package: SharedKit/SharedKitTests

@@ -31,6 +31,17 @@ make kill       # quit the running app
 make strict-concurrency   # build with complete Swift concurrency checking
 ```
 
+The same targets build the sister app, Monitorit, when given its scheme:
+
+```sh
+make run SCHEME=Monitorit
+make install SCHEME=Monitorit
+```
+
+Monitorit is a skeleton for now: it finds NDI sources and remembers the one
+you pick, but doesn't play audio yet. Its debug "missing runtime" switch is
+`-MonitoritSimulateMissingNDI YES`.
+
 The shared package can also be built and tested on its own, without Xcode's
 project:
 
@@ -90,7 +101,7 @@ AVCaptureSession ─► AVCaptureAudioDataOutput (planar Float32)
                           NDI on the LAN
 ```
 
-The code is split in two:
+The code is split in three:
 
 - `Shared/` is **SharedKit**, a local Swift package linked statically into
   the app. It holds what Sendit and the planned sister app Monitorit (a menu
@@ -98,6 +109,8 @@ The code is split in two:
   names: per-app values are passed in, like the updater's
   `UpdateConfiguration`.
 - `Sendit/` is the Sendit app itself.
+- `Monitorit/` is the sister app that will listen to NDI sources. It uses
+  `NDISourceFinder` from SharedKit to discover them.
 
 In SharedKit:
 
@@ -106,6 +119,9 @@ In SharedKit:
   and a `dlsym` in `NDILibrary.swift`.
 - `NDI/NDISender` wraps one NDI sender (audio only, no clocking). Creation
   and destruction run on a dedicated background queue.
+- `NDI/NDISourceFinder` discovers NDI sources on its own queue and reports
+  the sorted list on the main actor. The find/receive functions are
+  optional, so an NDI runtime without them never stops Sendit from loading.
 - `Update/` is the self-updater (see [Releases](#releases)).
 - `Lifecycle/` holds the termination gate and launch at login.
 - `UI/ChecklistRow` is the onboarding checklist line.
