@@ -117,13 +117,20 @@ The code is split in three:
 - `Sendit/` is the Sendit app itself.
 - `Monitorit/` is the sister app that listens to NDI sources. It finds them
   with `NDISourceFinder` and plays them with `SourcePlayer`: an
-  `NDIReceiver` feeding a 60 ms jitter buffer, pulled by an AVAudioEngine
-  source node. Each source gets its own player and volume on the mixer,
-  so several can play at once; the UI picks one for now. Small clock
-  differences between sender and listener are absorbed by playing 0.2%
-  faster or slower while the buffer drifts away from its target.
+  `NDIReceiver` feeding a jitter buffer (30, 60 or 150 ms, set in
+  Settings), pulled by an AVAudioEngine source node. Each source gets its
+  own player and volume on the mixer, so several can play at once; the UI
+  picks one for now.
 
 In SharedKit:
+
+- `Audio/JitterBuffer` keeps playback in sync. Sender and listener clocks
+  never match exactly, so the buffer would slowly fill up or run dry. A
+  controller watches the buffer level (averaged over about a second, so
+  bursty network delivery doesn't matter) and plays up to 0.5% faster or
+  slower to hold it at the target; the resampler keeps its position
+  between audio callbacks, so speed changes are click-free. Its unit tests
+  simulate senders running fast and slow; tune it there.
 
 - `NDI/NDILibrary` loads libndi with `dlopen`/`dlsym`: no bridging header,
   no static linking. New NDI functions get a typealias in `NDITypes.swift`

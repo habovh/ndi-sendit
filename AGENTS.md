@@ -24,15 +24,15 @@
   versioned separately in `project.yml`).
   - `State/` — `MonitorController` (@MainActor: NDI runtime, discovered
     sources, playback reconcile loop; persists `selectedSourceName`,
-    `isListening`, `isMuted`, `outputDeviceUID`, per-source
-    `sourceVolumes`).
-  - `Audio/` — playback. `SourcePlayer` = `NDIReceiver` → `StereoRingBuffer`
-    → `AVAudioSourceNode` on `AudioOutputEngine`'s mixer, one player per
-    source with its own volume (built for several sources; the UI picks
-    one for now). Nodes run at the source's rate (the mixer resamples) and
-    are rebuilt when it changes. Jitter target 60 ms; drift correction
-    plays 0.2% fast/slow outside ±20 ms via linear interpolation, and
-    resyncs after big stalls. Render thread: no allocation, no logging.
+    `isListening`, `isMuted`, `outputDeviceUID`, `bufferSize` (30 / 60 /
+    150 ms), per-source `sourceVolumes`).
+  - `Audio/` — playback. `SourcePlayer` = `NDIReceiver` → SharedKit's
+    `JitterBuffer` → `AVAudioSourceNode` on `AudioOutputEngine`'s mixer,
+    one player per source with its own volume (built for several sources;
+    the UI picks one for now). Each node runs at the source's rate (the
+    mixer resamples) and captures its own `JitterBuffer`; a rate change
+    replaces the node + buffer pair. Render thread: no allocation, no
+    logging.
     `OutputDevices` enumerates Core Audio outputs by UID. The engine only
     runs while a node is attached, and is rebuilt to switch devices.
   - `Menu/` — menubar item: Listen, status, volume + level meter, Mute,
@@ -57,8 +57,14 @@
     `UpdateConfiguration` (repository, asset prefix, product name).
   - `Sources/SharedKit/Lifecycle/` — termination gate,
     `LaunchAtLoginController` (SMAppService).
+  - `Sources/SharedKit/Audio/` — `JitterBuffer` (+ internal
+    `StereoRingBuffer`): priming, PI drift control on the ~1 s smoothed
+    fill (max ±0.5%), continuous linear-interpolation resampler whose phase
+    carries across render calls, resync above 4x target. Unit-tested with
+    simulated drift in `JitterBufferTests`; retune there first.
   - `Sources/SharedKit/UI/` — `ChecklistRow` for onboarding windows.
-  - `Tests/SharedKitTests/` — updater logic and `NDISource` name tests.
+  - `Tests/SharedKitTests/` — updater logic, `NDISource` names, and
+    `JitterBuffer` (drift, continuity, underrun, resync) tests.
 - `scripts/render-app-icon.swift` — draws the app icon (all AppIcon sizes +
   `docs/sendit-icon.png` for the README); run via `make icon`. The artwork is
   original on purpose: SF Symbols must not be used in app icons.

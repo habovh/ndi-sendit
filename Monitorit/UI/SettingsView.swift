@@ -98,6 +98,16 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Mute", isOn: $controller.isMuted)
+
+                Picker("Buffer", selection: $controller.bufferSize) {
+                    ForEach(BufferSize.allCases) { size in
+                        Text(size.title).tag(size)
+                    }
+                }
+                Text("A larger buffer adds delay but rides out network hiccups, for example on Wi-Fi. Changes apply right away with a short gap.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("NDI") {

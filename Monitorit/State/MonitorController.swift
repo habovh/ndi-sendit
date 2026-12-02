@@ -11,6 +11,33 @@ import AppKit
 import Combine
 import SharedKit
 
+/// How much audio to buffer before playing: less delay vs. more resilience
+/// to network hiccups.
+enum BufferSize: String, CaseIterable, Identifiable {
+    case low
+    case normal
+    case high
+
+    var id: String { rawValue }
+
+    /// Target latency in seconds.
+    var latency: Double {
+        switch self {
+        case .low: return 0.030
+        case .normal: return 0.060
+        case .high: return 0.150
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .low: return "Low (30 ms)"
+        case .normal: return "Normal (60 ms)"
+        case .high: return "High (150 ms)"
+        }
+    }
+}
+
 @MainActor
 final class MonitorController: ObservableObject {
 
@@ -22,6 +49,7 @@ final class MonitorController: ObservableObject {
         static let isMuted = "isMuted"
         static let sourceVolumes = "sourceVolumes"
         static let outputDeviceUID = "outputDeviceUID"
+        static let bufferSize = "bufferSize"
     }
 
     /// Full NDI name ("MACHINE (Source)") of the source to listen to.
@@ -50,6 +78,14 @@ final class MonitorController: ObservableObject {
         didSet {
             UserDefaults.standard.set(outputDeviceUID, forKey: Keys.outputDeviceUID)
             output.setDevice(uid: outputDeviceUID)
+        }
+    }
+    @Published var bufferSize: BufferSize {
+        didSet {
+            UserDefaults.standard.set(bufferSize.rawValue, forKey: Keys.bufferSize)
+            for player in players.values {
+                player.setTargetLatency(bufferSize.latency)
+            }
         }
     }
     /// Per-source volume (0…1), keyed by full NDI name.
@@ -133,6 +169,7 @@ final class MonitorController: ObservableObject {
         self.isMuted = d.bool(forKey: Keys.isMuted)
         self.outputDeviceUID = deviceUID
         self.sourceVolumes = (d.dictionary(forKey: Keys.sourceVolumes) as? [String: Float]) ?? [:]
+        self.bufferSize = d.string(forKey: Keys.bufferSize).flatMap(BufferSize.init(rawValue:)) ?? .normal
         output.isMuted = isMuted
         output.onRebuild = { [weak self] in
             guard let self else { return }
@@ -236,7 +273,7 @@ final class MonitorController: ObservableObject {
                 }
                 for name in desired.subtracting(current) {
                     let source = self.sources.first { $0.name == name } ?? NDISource(name: name)
-                    let player = SourcePlayer(source: source)
+                    let player = SourcePlayer(source: source, targetLatency: self.bufferSize.latency)
                     player.onConnectionChange = { [weak self] isConnected in
                         self?.connected[name] = isConnected
                     }
