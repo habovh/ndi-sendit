@@ -25,7 +25,16 @@
   - `State/` — `MonitorController` (@MainActor: NDI runtime, discovered
     sources, playback reconcile loop; persists `selectedSourceName`,
     `isListening`, `isMuted`, `outputDeviceUID`, `bufferSize` (30 / 60 /
-    150 ms), per-source `sourceVolumes`).
+    150 ms), per-source `sourceVolumes`). Dead-source guard: a source is
+    only dialed while discovery announces it (or it is still connected);
+    a player disconnected for 5 s is parked (receiver destroyed). While
+    parked, `TCPProbe` checks the source's address with one TCP
+    connection every 5 s (10 s after a minute) and resumes once it
+    answers; also re-armed on rediscovery, an address change or a user
+    action; no address → timed retries (10 s → 2 min). Reason: on an
+    abrupt source power-off, libndi redials the dead address in a tight
+    loop, millions of TCP flows that flood network filters like Little
+    Snitch, and discovery keeps listing the dead source. Keep it.
   - `Audio/` — playback. `SourcePlayer` = `NDIReceiver` → SharedKit's
     `JitterBuffer` → `AVAudioSourceNode` on `AudioOutputEngine`'s mixer,
     one player per source with its own volume (built for several sources;
