@@ -228,8 +228,9 @@ Never commit your Team ID to `project.yml`; pass it through the environment.
 
 ```sh
 # 1. Bump MARKETING_VERSION and CURRENT_PROJECT_VERSION in the top-level
-#    settings block of project.yml (shared by both apps), commit, and push
-#    to main.
+#    settings block of project.yml (shared by both apps), write the notes
+#    in docs/release-notes/v<X.Y.Z>.md (optional), commit, and push to
+#    main.
 make gen
 
 # 2. Build, sign, notarize and staple both apps:
@@ -270,7 +271,9 @@ that they come from the same commit, then:
 3. creates the annotated tag `v<X.Y.Z>` on that commit and pushes it, or
    reuses the tag if it already points there (a rerun after a failed
    upload), and stops if it points anywhere else;
-4. creates one draft release on that tag with both archives and checksums.
+4. creates one draft release on that tag with both archives and checksums,
+   described by `docs/release-notes/v<X.Y.Z>.md` if it exists (override
+   with `RELEASE_NOTES=path`), or by GitHub's generated notes otherwise.
 
 The tag is public as soon as it's pushed, but nothing reaches users until
 you publish the draft. To start over, delete the draft and the tag

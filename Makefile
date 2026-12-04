@@ -57,6 +57,9 @@ endif
 # One tag and one GitHub release per version, carrying every app's archive.
 RELEASE_TAG   := v$(VERSION)
 RELEASE_TITLE := Sendit & Monitorit $(VERSION)
+# Hand-written release notes, used by `make publish` when the file exists;
+# GitHub's generated notes otherwise.
+RELEASE_NOTES ?= docs/release-notes/$(RELEASE_TAG).md
 ZIP_NAME      := $(APP_PREFIX)-v$(VERSION).zip
 CHECKSUM_NAME := $(ZIP_NAME).sha256
 ZIP_PATH      := $(DIST_DIR)/$(ZIP_NAME)
@@ -499,6 +502,13 @@ publish:
 		[[ "$$REMOTE_TAG_COMMIT" == "$$BUILD_COMMIT" ]] || { echo "error: tag $(RELEASE_TAG) on $(RELEASE_REMOTE) points at $$REMOTE_TAG_COMMIT, not the built commit $$BUILD_COMMIT" >&2; exit 1; }; \
 		echo "==> Tag $(RELEASE_TAG) already on $(RELEASE_REMOTE)"; \
 	fi; \
+	if [[ -f "$(RELEASE_NOTES)" ]]; then \
+		echo "==> Using release notes from $(RELEASE_NOTES)"; \
+		NOTES_ARGS=(--notes-file "$(RELEASE_NOTES)"); \
+	else \
+		echo "==> No $(RELEASE_NOTES); using GitHub's generated notes"; \
+		NOTES_ARGS=(--generate-notes); \
+	fi; \
 	gh release create "$(RELEASE_TAG)" "$${ASSETS[@]}" \
-		--repo "$(RELEASE_REPO)" --verify-tag --title "$(RELEASE_TITLE)" --generate-notes --draft; \
+		--repo "$(RELEASE_REPO)" --verify-tag --title "$(RELEASE_TITLE)" "$${NOTES_ARGS[@]}" --draft; \
 	echo "Draft release $(RELEASE_TAG) created on $(RELEASE_REPO). Review and publish it on GitHub."
