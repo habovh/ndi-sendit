@@ -337,7 +337,7 @@ final class StreamingController: ObservableObject {
             pendingRestart = false
             guard ndiReady else {
                 desiredActive = false
-                lastError = "NDI runtime not loaded — install the NDI SDK from https://ndi.video/sdk."
+                lastError = "NDI runtime not loaded — reinstall Sendit, or install the NDI SDK from https://ndi.video/sdk."
                 return
             }
             guard await ensureAudioSourceReady() else {

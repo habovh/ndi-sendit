@@ -3,14 +3,15 @@
 //
 // Why dlopen instead of a bridging header?
 //   - The NDI SDK ships only dynamic libraries (no static linking allowed per
-//     the license), and the install path is well-known.
+//     the license).
 //   - Loading dynamically keeps the Xcode project free of an Objective-C
 //     bridging header and lets the apps build and launch on machines that
-//     haven't installed the NDI SDK yet (it surfaces a proper error instead
-//     of failing at load time).
+//     haven't installed the NDI SDK (it surfaces a proper error instead of
+//     failing at load time).
 //
-// On first launch we show a one-shot alert pointing the user to
-// https://ndi.video/sdk if libndi.dylib can't be found.
+// Release builds bundle the runtime in Contents/Frameworks (see
+// scripts/embed-ndi-runtime.sh), which is always tried first. The system
+// install paths are a fallback for dev builds made without the SDK.
 
 import Foundation
 
@@ -30,7 +31,7 @@ public final class NDILibrary: @unchecked Sendable {
         public var errorDescription: String? {
             switch self {
             case .libraryMissing:
-                return "NDI runtime not found. Install NDI Tools (ndi.video/tools) or the NDI SDK, then check again."
+                return "NDI runtime not found. Reinstall the app, or install the NDI SDK from ndi.video/sdk, then check again."
             case .unsupportedCPU:
                 return "This CPU is not supported by the NDI runtime."
             case .initializeFailed:
@@ -44,6 +45,8 @@ public final class NDILibrary: @unchecked Sendable {
     // MARK: State
 
     public private(set) var isLoaded = false
+    /// True when the runtime in use is the copy bundled inside the app.
+    public private(set) var isBundledRuntime = false
     private var handle: UnsafeMutableRawPointer?
 
     // Function pointers we actually call.
@@ -71,7 +74,12 @@ public final class NDILibrary: @unchecked Sendable {
 
     // MARK: Path discovery
 
-    private static let candidatePaths: [String] = [
+    /// The runtime bundled in Contents/Frameworks, when the build embedded one.
+    static var bundledPath: String? {
+        Bundle.main.privateFrameworksURL?.appendingPathComponent("libndi.dylib").path
+    }
+
+    private static let systemPaths: [String] = [
         "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
         "/Library/NDI Advanced SDK for Apple/lib/macOS/libndi_advanced.dylib",
         "/Library/NDI Advanced SDK for Apple/lib/macOS/libndi.dylib",
@@ -88,13 +96,17 @@ public final class NDILibrary: @unchecked Sendable {
     public func load() throws {
         if isLoaded { return }
 
-        for path in Self.candidatePaths {
+        let bundled = Self.bundledPath
+        for path in [bundled].compactMap({ $0 }) + Self.systemPaths {
             guard FileManager.default.fileExists(atPath: path) else { continue }
             if let h = dlopen(path, RTLD_NOW | RTLD_LOCAL) {
                 handle = h
+                isBundledRuntime = path == bundled
                 sharedKitLog("NDI library loaded from \(path)")
                 break
             }
+            let reason = dlerror().map { String(cString: $0) } ?? "unknown error"
+            sharedKitLog("NDI library at \(path) failed to load: \(reason)")
         }
 
         guard let h = handle else {
@@ -122,6 +134,7 @@ public final class NDILibrary: @unchecked Sendable {
             _destroy?()
         }
         isLoaded = false
+        isBundledRuntime = false
         clearSymbols()
         if let h = handle {
             dlclose(h)
@@ -136,6 +149,14 @@ public final class NDILibrary: @unchecked Sendable {
     public func version() -> String? {
         guard let v = _version?() else { return nil }
         return String(cString: v)
+    }
+
+    /// The dotted version number in `version()`, e.g. "6.4.0.2".
+    public var runtimeVersion: String? {
+        version()?
+            .split(separator: " ")
+            .last { $0.first?.isNumber == true && $0.contains(".") }
+            .map(String.init)
     }
 
     // MARK: Symbol resolution

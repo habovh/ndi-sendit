@@ -113,21 +113,7 @@ struct SettingsView: View {
 
             UpdatesSection(updates: updates)
 
-            Section("NDI") {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(controller.ndiReady ? .green : .red)
-                        .frame(width: 8, height: 8)
-                    Text(controller.ndiReady ? "NDI runtime loaded" : "NDI runtime not found")
-                    Spacer()
-                    if !controller.ndiReady {
-                        Link("Download SDK", destination: URL(string: "https://ndi.video/sdk")!)
-                    }
-                }
-                Text("NDI® is a registered trademark of Vizrt NDI AB.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
+            NDIRuntimeSection(isReady: controller.ndiReady)
         }
         // The grouped Form is its own scroll view with built-in insets; any
         // outer padding clips scrolled content short of the window edges.

@@ -9,11 +9,16 @@ conventions and the rules agentic tools follow are in [AGENTS.md](AGENTS.md).
 - macOS 14 or later
 - Xcode 16+ (Swift 5.10)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
-- The NDI runtime, from [NDI Tools](https://ndi.video/tools/) or the
-  [NDI SDK for Apple](https://ndi.video/sdk). Sendit loads `libndi.dylib` at
-  runtime with `dlopen`, so it **builds without it** but can't share until
-  it's installed. Never add the NDI SDK to the Xcode project and never bundle
-  `libndi.dylib` in the app (NDI's license requires users to install it).
+- The [NDI SDK for Apple](https://ndi.video/sdk), installed in
+  `/Library/NDI SDK for Apple` (override with `NDI_SDK_DIR`). Downloading it
+  means accepting the NDI SDK License Agreement yourself. Each build's
+  **Embed NDI Runtime** phase (`scripts/embed-ndi-runtime.sh`) copies
+  `libndi.dylib` into `Contents/Frameworks`, and `libndi_licenses.txt`,
+  `Version.txt` and `LICENSE-NDI-RUNTIME.txt` into `Contents/Resources/NDI`.
+  The apps load the runtime with `dlopen`, bundled copy first. Debug builds
+  without the SDK skip the copy and fall back to a system runtime; Release
+  builds fail. Never add the SDK to the Xcode project and never commit
+  `libndi.dylib`.
 
 `project.yml` is the single source of truth for the Xcode project. The
 generated `Sendit.xcodeproj`, `Sendit/Info.plist` and `Sendit/Sendit.entitlements`
@@ -227,7 +232,8 @@ Never commit your Team ID to `project.yml`; pass it through the environment.
 ### Each release
 
 ```sh
-# 1. Bump MARKETING_VERSION and CURRENT_PROJECT_VERSION in the top-level
+# 1. Install the latest NDI SDK for Apple from https://ndi.video/sdk.
+#    Bump MARKETING_VERSION and CURRENT_PROJECT_VERSION in the top-level
 #    settings block of project.yml (shared by both apps), write the notes
 #    in docs/release-notes/v<X.Y.Z>.md (optional), commit, and push to
 #    main.
@@ -250,12 +256,29 @@ build from a working tree with uncommitted or untracked files, so every
 release matches a commit. It stops after a clean universal Developer ID
 build and checks:
 signature, hardened runtime, Team ID, the version, that no local paths leak
-into the binary, and the app's own entitlement and privacy rules:
+into the binary, the bundled NDI runtime, and the app's own entitlement and
+privacy rules:
 
 | App | Must have | Must not have | Usage description |
 |---|---|---|---|
 | Sendit | audio input | camera | `NSMicrophoneUsageDescription` |
 | Monitorit | — | audio input, camera | `NSLocalNetworkUsageDescription` |
+
+Bundled NDI runtime, checked for every app:
+
+- **SDK age.** The NDI SDK License Agreement (2b) requires a release to use
+  an SDK less than 30 days old if one exists. `make sign` reads the date in
+  the SDK's `Version.txt` and stops at 30 days or more. Install the latest
+  SDK, or pass `NDI_SDK_IS_LATEST=1` when the old one is still the latest.
+- **Unmodified copy.** `Contents/Frameworks/libndi.dylib` must be
+  byte-identical to the SDK's, universal and still signed by NDI's team
+  (`W8U66ET244`). The license forbids modifying it, so it is never
+  re-signed or thinned; that is why both apps keep
+  `com.apple.security.cs.disable-library-validation`.
+- **Notices.** `Contents/Resources/NDI` must hold `libndi_licenses.txt`,
+  `Version.txt` and the repository's `LICENSE-NDI-RUNTIME.txt`, the terms
+  the license (3d) requires for anyone receiving the runtime. Settings → NDI
+  opens both text files.
 
 A new app needs its own row near `REQUIRED_ENTITLEMENTS` in the Makefile
 and an entry in `APPS`; `make sign` refuses unknown schemes. `make dist`
@@ -305,5 +328,5 @@ Keep tag and asset names unchanged: the updater finds them by that pattern.
   checked on a few setups. No latency figures are claimed.
 - If capture teardown hangs at quit, the shutdown watchdog lets the app exit
   without unloading NDI rather than risk a crash.
-- The NDI loader trusts libraries in the documented SDK and runtime
-  install paths.
+- The NDI loader tries the bundled runtime first, then trusts libraries in
+  the documented SDK and runtime install paths.

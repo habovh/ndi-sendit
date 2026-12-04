@@ -39,10 +39,18 @@ targets:
       - Sendit/Assets.xcassets
     dependencies:
       - package: SharedKit
+    postBuildScripts:
+      # Copies the NDI runtime, its notices and LICENSE-NDI-RUNTIME.txt from
+      # the installed NDI SDK into the app (Release fails without the SDK).
+      - name: Embed NDI Runtime
+        script: '"$SRCROOT/scripts/embed-ndi-runtime.sh"'
+        basedOnDependencyAnalysis: false
     entitlements:
       path: Sendit/Sendit.entitlements
       properties:
         com.apple.security.app-sandbox: false
+        # libndi keeps NDI's own signature (the SDK license forbids
+        # modifying it), so the hardened runtime must accept another team.
         com.apple.security.cs.disable-library-validation: true
         com.apple.security.device.audio-input: true
         com.apple.security.network.server: true
@@ -88,10 +96,17 @@ targets:
       - Monitorit/Assets.xcassets
     dependencies:
       - package: SharedKit
+    postBuildScripts:
+      # Copies the NDI runtime, its notices and LICENSE-NDI-RUNTIME.txt from
+      # the installed NDI SDK into the app (Release fails without the SDK).
+      - name: Embed NDI Runtime
+        script: '"$SRCROOT/scripts/embed-ndi-runtime.sh"'
+        basedOnDependencyAnalysis: false
     entitlements:
       path: Monitorit/Monitorit.entitlements
       properties:
         com.apple.security.app-sandbox: false
+        # See Sendit: the bundled libndi keeps NDI's signature.
         com.apple.security.cs.disable-library-validation: true
         com.apple.security.network.server: true
         com.apple.security.network.client: true

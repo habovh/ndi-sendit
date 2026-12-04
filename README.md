@@ -85,9 +85,8 @@ same releases.
 2. **Unzip it and move Sendit.app to your Applications folder**, then open it.
    Releases are signed with a Developer ID and notarized by Apple, so it
    opens without warnings.
-3. **Install the free NDI runtime** if you don't already have it, from
-   [NDI Tools](https://ndi.video/tools/). The NDI SDK works too. Sendit's
-   welcome window tells you whether it's installed.
+
+Nothing else to install: both apps include the NDI runtime (from 1.0.1 on).
 
 Requires **macOS 14 Sonoma or later**. Sendit checks for updates once a week
 and can install them for you; choose how often (or never) in **Settings →
@@ -137,7 +136,7 @@ you'd rather keep the input open the whole time you're sharing.
 
 The radio waves are lit while the source is shared, and animate while at least
 one receiver is connected. The number next to them is NDI's connection count.
-A warning triangle means the NDI runtime is missing.
+A warning triangle means the NDI runtime didn't load.
 
 ## Troubleshooting
 
@@ -152,8 +151,11 @@ A warning triangle means the NDI runtime is missing.
 - **No sound, or "Microphone access denied".** Open the menu and choose
   **Open Privacy Settings…**, then turn Sendit on under Privacy & Security →
   Microphone.
-- **"NDI runtime not found".** Install [NDI Tools](https://ndi.video/tools/),
-  then click **Check Again** in the welcome window (Settings → General → Show
+- **"NDI runtime not found".** The runtime ships inside the app, so this
+  means the app is damaged: download it again from
+  [GitHub Releases](https://github.com/habovh/ndi-sendit-monitorit/releases/latest).
+  Installing the [NDI SDK for Apple](https://ndi.video/sdk) also works; then
+  click **Check Again** in the welcome window (Settings → General → Show
   Welcome Guide…) or relaunch Sendit.
 
 ## Privacy
@@ -192,8 +194,13 @@ architecture and how releases are made.
 
 NDI® is a registered trademark of Vizrt NDI AB. Sendit is independent
 software and is not affiliated with or endorsed by Vizrt NDI AB. Learn more
-about NDI at <https://ndi.video>. Sendit does not include the NDI runtime;
-install it from NDI.
+about NDI at <https://ndi.video>.
+
+Sendit and Monitorit include the NDI runtime (`libndi.dylib`, © Vizrt NDI
+AB), unmodified, from the NDI SDK for Apple. The runtime is not covered by
+the MIT license: it comes under the terms in
+[LICENSE-NDI-RUNTIME.txt](LICENSE-NDI-RUNTIME.txt), which you accept by
+using the apps. NDI's third-party notices are in each app (Settings → NDI).
 
 ## Credits
 

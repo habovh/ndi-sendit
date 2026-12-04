@@ -1,0 +1,55 @@
+NDI RUNTIME LICENSE TERMS
+
+Sendit and Monitorit (the "Apps") include libndi.dylib, the NDI(R) runtime
+library from the NDI SDK for Apple (the "NDI Runtime"). The NDI Runtime is
+not covered by the Apps' MIT license (see LICENSE). It is:
+
+    Copyright (C) 2023-2026 Vizrt NDI AB ("NDI"). All rights reserved.
+
+and is distributed with the Apps under the NDI SDK License Agreement
+(https://ndi.link/ndisdk_license). By installing or using the Apps, you
+agree to the following terms for the NDI Runtime and any other part of the
+NDI SDK or NDI Products included with them:
+
+1. You may not modify the NDI SDK, the NDI Runtime, the NDI Products or any
+   part of them.
+
+2. You may not reverse engineer, disassemble or recompile the NDI SDK, the
+   NDI Runtime, the NDI Products or any part of them, or any protocol they
+   use, whether transmitted or received over a network or used internally
+   or externally to the machine, physical or virtual, they run on, and you
+   may not attempt to do so.
+
+3. You may not circumvent any technical limitation of the NDI SDK, the NDI
+   Runtime, the NDI Products or any part of them.
+
+4. You may not remove, obscure or alter any proprietary notice or label
+   contained on or within the NDI SDK, the NDI Runtime, the NDI Products or
+   any part of them.
+
+5. NO WARRANTY. NDI AND ITS LICENSORS PROVIDE THE NDI RUNTIME "AS IS", AND
+   DISCLAIM, ON THEIR OWN BEHALF AND THROUGH THE AUTHORS OF THE APPS, ALL
+   WARRANTIES, EXPRESS OR IMPLIED, INCLUDING ANY WARRANTY OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+
+6. NO LIABILITY. TO THE EXTENT PERMITTED BY APPLICABLE LAW, NDI AND ITS
+   LICENSORS ARE NOT LIABLE FOR ANY DAMAGES, WHETHER DIRECT, INDIRECT,
+   INCIDENTAL OR CONSEQUENTIAL, ARISING FROM THE USE OF THE APPS OR OF THE
+   NDI RUNTIME.
+
+7. You must comply fully with all relevant export laws and regulations of
+   the United States, and you may not export the Apps or any part of them,
+   directly or indirectly, in violation of United States law.
+
+8. If you use the Apps or their source code to develop products of your own
+   that include the NDI Runtime or any other part of the NDI SDK, you must
+   comply with the NDI SDK License Agreement, including keeping current and
+   complete NDI compatibility, and you must include the terms of this
+   document in your own end user license agreement.
+
+NDI's notices for the third-party software inside the NDI Runtime are in
+libndi_licenses.txt, next to this file.
+
+NDI(R) is a registered trademark of Vizrt NDI AB. The Apps are independent
+software and are not made, sponsored or endorsed by NDI. More about NDI:
+https://ndi.video

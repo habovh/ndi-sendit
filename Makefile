@@ -33,6 +33,16 @@ RELEASE_REPO        ?= habovh/ndi-sendit-monitorit
 RELEASE_REMOTE      ?= origin
 RELEASE_BRANCH      ?= main
 SIGN_IDENTITY       ?= Developer ID Application
+# Every build copies the NDI runtime from this SDK into the apps
+# (scripts/embed-ndi-runtime.sh reads the same variable).
+NDI_SDK_DIR         ?= /Library/NDI SDK for Apple
+export NDI_SDK_DIR
+# Team that signs libndi.dylib in the NDI SDK (NewTek, Inc.). The bundled
+# copy must keep that signature: the SDK license forbids modifying it.
+NDI_TEAM_ID         := W8U66ET244
+# The NDI SDK license requires a release to use an SDK less than 30 days old
+# when a newer one exists. Set to 1 when an older SDK is still the latest.
+NDI_SDK_IS_LATEST   ?= 0
 DIST_DIR            := dist
 RELEASE_DERIVED_DATA ?= build/ReleaseDerivedData-$(SCHEME)
 SIGNED_APP          := $(RELEASE_DERIVED_DATA)/Build/Products/Release/$(SCHEME).app
@@ -313,9 +323,21 @@ sign: gen
 		echo 'error: TEAM_ID must be a 10-character Apple Developer Team ID' >&2; \
 		exit 1; \
 	fi; \
-	for TOOL in xcodebuild security codesign xcrun lipo mktemp git; do \
+	for TOOL in xcodebuild security codesign xcrun lipo mktemp git cmp; do \
 		command -v "$$TOOL" >/dev/null 2>&1 || { echo "error: required tool missing: $$TOOL" >&2; exit 1; }; \
 	done; \
+	NDI_SDK_LIB="$(NDI_SDK_DIR)/lib/macOS/libndi.dylib"; \
+	test -f "$$NDI_SDK_LIB" || { echo "error: NDI SDK for Apple not found at $(NDI_SDK_DIR); install it from https://ndi.video/sdk" >&2; exit 1; }; \
+	NDI_SDK_VERSION=$$(head -n 1 "$(NDI_SDK_DIR)/Version.txt"); \
+	NDI_SDK_DATE=$$(printf '%s\n' "$$NDI_SDK_VERSION" | grep -Eo '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -n 1); \
+	[[ -n "$$NDI_SDK_DATE" ]] || { echo "error: no release date in $(NDI_SDK_DIR)/Version.txt: $$NDI_SDK_VERSION" >&2; exit 1; }; \
+	NDI_SDK_AGE=$$(( ($$(date +%s) - $$(date -j -f '%Y-%m-%d %H:%M:%S' "$$NDI_SDK_DATE 00:00:00" +%s)) / 86400 )); \
+	if [[ $$NDI_SDK_AGE -ge 30 && "$(NDI_SDK_IS_LATEST)" != 1 ]]; then \
+		echo "error: $$NDI_SDK_VERSION is $$NDI_SDK_AGE days old. The NDI SDK license requires a release to use an SDK less than 30 days old if one exists." >&2; \
+		echo '       Install the latest NDI SDK for Apple from https://ndi.video/sdk, or rerun with NDI_SDK_IS_LATEST=1 if this is still the latest.' >&2; \
+		exit 1; \
+	fi; \
+	echo "==> Bundling $$NDI_SDK_VERSION ($$NDI_SDK_AGE days old)"; \
 	if [[ -n "$$(git status --porcelain)" ]]; then \
 		echo 'error: the working tree has uncommitted or untracked files; commit or stash them so the release matches a commit' >&2; \
 		git status --short >&2; \
@@ -358,7 +380,7 @@ sign: gen
 	GET_TASK_ALLOW=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.get-task-allow' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
 	[[ "$$GET_TASK_ALLOW" != 'true' ]] || { echo 'error: distribution app contains com.apple.security.get-task-allow=true' >&2; exit 1; }; \
 	DISABLE_LIBRARY_VALIDATION=$$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.disable-library-validation' "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
-	[[ "$$DISABLE_LIBRARY_VALIDATION" == 'true' ]] || { echo 'error: distribution app must contain com.apple.security.cs.disable-library-validation=true for dynamic libndi' >&2; exit 1; }; \
+	[[ "$$DISABLE_LIBRARY_VALIDATION" == 'true' ]] || { echo 'error: distribution app must contain com.apple.security.cs.disable-library-validation=true because the bundled libndi keeps the NDI signature' >&2; exit 1; }; \
 	for ENTITLEMENT in $(REQUIRED_ENTITLEMENTS); do \
 		VALUE=$$(/usr/libexec/PlistBuddy -c "Print :$$ENTITLEMENT" "$$ENTITLEMENTS_PLIST" 2>/dev/null || true); \
 		[[ "$$VALUE" == 'true' ]] || { echo "error: $(SCHEME) must contain $$ENTITLEMENT=true (hardened runtime denies the device silently otherwise)" >&2; exit 1; }; \
@@ -382,8 +404,21 @@ sign: gen
 	[[ "$$ACTUAL_TEAM" == "$(TEAM_ID)" ]] || { echo "error: signed TeamIdentifier $$ACTUAL_TEAM != $(TEAM_ID)" >&2; exit 1; }; \
 	printf '%s\n' "$$SIGNING_DETAILS" | grep -Eq '^CodeDirectory .*flags=.*\([^)]*runtime[^)]*\)' || { echo 'error: distribution app is not signed with hardened runtime' >&2; exit 1; }; \
 	codesign --verify --deep --strict --verbose=2 "$$APP"; \
-	if /usr/bin/find "$$APP" -type f -iname '*libndi*.dylib' -print -quit | /usr/bin/grep -q .; then \
-		echo 'error: libndi must not be bundled in the app' >&2; \
+	NDI_LIB="$$APP/Contents/Frameworks/libndi.dylib"; \
+	NDI_NOTICES="$$APP/Contents/Resources/NDI"; \
+	test -f "$$NDI_LIB" || { echo 'error: libndi.dylib is not bundled in Contents/Frameworks' >&2; exit 1; }; \
+	cmp -s "$$NDI_LIB" "$$NDI_SDK_LIB" || { echo "error: the bundled libndi.dylib differs from $$NDI_SDK_LIB; it must be an unmodified copy" >&2; exit 1; }; \
+	codesign --verify --strict "$$NDI_LIB"; \
+	NDI_LIB_TEAM=$$(codesign -dv "$$NDI_LIB" 2>&1 | awk -F= '/^TeamIdentifier=/ { print $$2; exit }'); \
+	[[ "$$NDI_LIB_TEAM" == "$(NDI_TEAM_ID)" ]] || { echo "error: bundled libndi.dylib is signed by team $$NDI_LIB_TEAM, expected NDI team $(NDI_TEAM_ID)" >&2; exit 1; }; \
+	NDI_ARCHS=$$(lipo -archs "$$NDI_LIB"); \
+	[[ " $$NDI_ARCHS " == *' arm64 '* && " $$NDI_ARCHS " == *' x86_64 '* ]] || { echo "error: bundled libndi.dylib is not universal: $$NDI_ARCHS" >&2; exit 1; }; \
+	for NOTICE in libndi_licenses.txt Version.txt LICENSE-NDI-RUNTIME.txt; do \
+		test -s "$$NDI_NOTICES/$$NOTICE" || { echo "error: $$NOTICE is missing from Contents/Resources/NDI" >&2; exit 1; }; \
+	done; \
+	cmp -s "$$NDI_NOTICES/LICENSE-NDI-RUNTIME.txt" LICENSE-NDI-RUNTIME.txt || { echo 'error: bundled LICENSE-NDI-RUNTIME.txt differs from the repository copy' >&2; exit 1; }; \
+	if /usr/bin/find "$$APP" -iname '*libndi*' ! -path "$$NDI_LIB" ! -path "$$NDI_NOTICES/libndi_licenses.txt" -print | /usr/bin/grep .; then \
+		echo 'error: unexpected NDI files in the app (above); only Contents/Frameworks/libndi.dylib is bundled' >&2; \
 		exit 1; \
 	fi; \
 	[[ "$$(git rev-parse HEAD)" == "$$BUILD_COMMIT" && -z "$$(git status --porcelain)" ]] || { echo 'error: the working tree changed during the build; run make sign again' >&2; exit 1; }; \

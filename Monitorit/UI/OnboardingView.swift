@@ -11,7 +11,6 @@ struct OnboardingView: View {
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     let onFinish: () -> Void
 
-    private static let ndiToolsURL = URL(string: "https://ndi.video/tools/")!
     private static let ndiSDKURL = URL(string: "https://ndi.video/sdk")!
     private static let projectURL = URL(string: "https://github.com/habovh/ndi-sendit-monitorit")!
 
@@ -26,13 +25,13 @@ struct OnboardingView: View {
                     status: controller.ndiReady ? .done : .actionNeeded,
                     title: "NDI Runtime",
                     detail: controller.ndiReady
-                        ? "Installed. Monitorit can find sources on your network."
-                        : "Monitorit needs the free NDI runtime. Install NDI Tools (or the NDI SDK), then check again."
+                        ? "Ready. Monitorit can find sources on your network."
+                        : "The NDI runtime included with Monitorit didn't load. Reinstall Monitorit, or install the NDI SDK, then check again."
                 ) {
                     if !controller.ndiReady {
                         HStack(spacing: 8) {
-                            Link("Get NDI Tools", destination: Self.ndiToolsURL)
-                                .help("NDI Tools for macOS includes the NDI runtime. The NDI SDK at \(Self.ndiSDKURL.absoluteString) works too.")
+                            Link("Get NDI SDK", destination: Self.ndiSDKURL)
+                                .help("The NDI SDK for Apple installs the NDI runtime system-wide.")
                             Button("Check Again") {
                                 controller.loadNDIRuntime()
                             }
