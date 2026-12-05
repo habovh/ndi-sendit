@@ -140,6 +140,12 @@ A warning triangle means the NDI runtime didn't load.
 
 ## Troubleshooting
 
+- **Updating fails with "The folder containing Sendit.app is not
+  writable".** Versions before 1.0.2 can't update when macOS runs the app
+  from a temporary read-only copy, which happens when a downloaded app
+  wasn't moved on its own with Finder. Quit the app, download the latest
+  release, and drag the app alone into Applications, replacing the old one.
+  Later updates install by themselves.
 - **The source doesn't show up on the receiver.** Make sure **Share Audio
   Source** is checked in the menu. Keep both devices on the same network and
   subnet: NDI discovery doesn't cross VLANs without an

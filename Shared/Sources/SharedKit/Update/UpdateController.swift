@@ -202,13 +202,21 @@ public final class UpdateController: ObservableObject {
     }
 
     private func install(_ update: AvailableUpdate) async throws {
-        let bundleURL = Bundle.main.bundleURL
+        // The real location, not App Translocation's read-only copy.
+        let bundleURL = AppLocation.originalBundleURL
         guard bundleURL.pathExtension == "app" else {
             throw UpdateError.internalFailure("not running from an .app bundle")
         }
+        if bundleURL != Bundle.main.bundleURL {
+            sharedKitLog("app is translocated; installing the update at \(bundleURL.path)")
+        }
         let fm = FileManager.default
-        guard fm.isWritableFile(atPath: bundleURL.deletingLastPathComponent().path) else {
-            throw UpdateError.installation("The folder containing \(bundleURL.lastPathComponent) is not writable.")
+        let folder = bundleURL.deletingLastPathComponent()
+        guard fm.isWritableFile(atPath: folder.path) else {
+            throw UpdateError.installation(
+                "You don't have permission to change \(folder.path), which contains \(bundleURL.lastPathComponent). "
+                    + "Download the update from GitHub and install it yourself, or log in as an administrator."
+            )
         }
 
         // Stage everything on the same volume as the bundle so the final
@@ -377,7 +385,7 @@ public final class UpdateController: ObservableObject {
 
     /// Removes parked old bundles a previous update failed to delete.
     private func cleanupStaleBundles() {
-        let parent = Bundle.main.bundleURL.deletingLastPathComponent()
+        let parent = AppLocation.originalBundleURL.deletingLastPathComponent()
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: parent,
             includingPropertiesForKeys: nil

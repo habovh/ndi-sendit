@@ -211,6 +211,9 @@ xcodebuild -project Sendit.xcodeproj -scheme Sendit \
   then downloads the release zip, verifies sha256 + `codesign --verify` +
   Team ID match (ad-hoc dev builds accept any Developer ID team), swaps the
   bundle via same-volume renames, and relaunches after graceful termination.
+  It installs at `AppLocation.originalBundleURL`, never `Bundle.main`
+  directly: under Gatekeeper App Translocation the running bundle is a
+  read-only copy, and the real one (e.g. in /Applications) is replaced.
   Pure logic lives in `UpdateModels.swift` and is covered by unit tests.
   Release tags must stay `v<X.Y.Z>` and asset names `<app>-v<X.Y.Z>.zip`
   (+ `.zip.sha256`) — the updater resolves them by that convention.
